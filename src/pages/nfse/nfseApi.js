@@ -32,7 +32,7 @@ const CAMPOS_NOTA = 'id,lote_id,estado,status_validacao,pendencias,erros,avisos,
 
 export async function listarLotes(clienteId, ambiente) {
   const { data, error } = await supabase.from('nfse_lotes').select('*')
-    .eq('cliente_id', clienteId).eq('ambiente', ambiente).order('criado_em', { ascending: false }).limit(50)
+    .eq('cliente_id', clienteId).eq('ambiente', ambiente).order('criado_em', { ascending: false }).limit(1000)
   if (error) throw new Error(error.message)
   return data || []
 }
@@ -51,13 +51,27 @@ export async function listarNotasNaoEmitidas(clienteId, ambiente) {
 }
 
 // duplicidade_liberada / ciente_em: supabase-schema-nfse-conferencia.sql (sem ele, lê sem as duas)
-export async function listarNotas(loteId) {
-  const ler = (campos) => supabase.from('nfse_notas').select(campos).eq('lote_id', loteId).order('criado_em').order('id')
-  let { data, error } = await ler(`${CAMPOS_NOTA},duplicidade_liberada,ciente_em`)
-  if (error && /duplicidade_liberada|ciente_em|column/i.test(error.message || '')) ({ data, error } = await ler(CAMPOS_NOTA))
-  if (error) throw new Error(error.message)
-  return data || []
+const PAGINA = 1000 // limite de linhas por consulta do Supabase
+async function lerNotas(filtrar) {
+  let campos = `${CAMPOS_NOTA},duplicidade_liberada,ciente_em`
+  const todas = []
+  for (let de = 0; ; de += PAGINA) {
+    const ler = () => filtrar(supabase.from('nfse_notas').select(campos)).order('criado_em').order('id').range(de, de + PAGINA - 1)
+    let { data, error } = await ler()
+    if (error && campos !== CAMPOS_NOTA && /duplicidade_liberada|ciente_em|column/i.test(error.message || '')) {
+      campos = CAMPOS_NOTA
+      ;({ data, error } = await ler())
+    }
+    if (error) throw new Error(error.message)
+    todas.push(...(data || []))
+    if ((data || []).length < PAGINA) return todas
+  }
 }
+
+export const listarNotas = (loteId) => lerNotas((q) => q.eq('lote_id', loteId))
+
+// Todas as notas da empresa, de todos os lotes (visão por período)
+export const listarNotasEmpresa = (clienteId, ambiente) => lerNotas((q) => q.eq('cliente_id', clienteId).eq('ambiente', ambiente))
 
 // Cadastro de clientes do prestador (tomadores)
 export async function listarTomadores(clienteId) {
