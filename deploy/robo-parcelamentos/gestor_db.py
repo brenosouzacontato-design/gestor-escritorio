@@ -38,6 +38,22 @@ def parcelamentos_para_buscar(origem: str = "PGFN") -> list[dict]:
     })
 
 
+def pegar_pedidos_de_busca() -> list[dict]:
+    """Pedidos de "Buscar guias agora" da tela. Limpa a fila na mesma chamada:
+    um pedido que falhe não fica repetindo (e avisando) a cada minuto."""
+    try:
+        return _req("PATCH", "/rest/v1/parcelamentos", params={
+            "busca_solicitada_em": "not.is.null", "origem": "eq.PGFN", "status": "eq.ativo",
+            "select": "*,clientes(nome)",
+        }, json={"busca_solicitada_em": None, "ultima_busca_status": "buscando",
+                 "ultima_busca_msg": "O robô pegou o pedido", "ultima_busca_em": agora()},
+            headers={"Prefer": "return=representation"}) or []
+    except RuntimeError as e:
+        if "busca_solicitada_em" in str(e):  # supabase-schema-parcelamentos-buscar-agora.sql não aplicado
+            return []
+        raise
+
+
 def atualizar_parcelamento(pid: str, patch: dict) -> None:
     _req("PATCH", "/rest/v1/parcelamentos", params={"id": f"eq.{pid}"},
          json={**patch, "updated_at": agora()}, headers={"Prefer": "return=minimal"})

@@ -71,6 +71,34 @@ export async function atualizarParcelamento(id, patch) {
   if (error) throw error;
 }
 
+// ---------- BUSCAR AGORA (fila do robô do servidor) ----------
+
+// O robô olha a fila a cada minuto (deploy/robo-parcelamentos/robo.py).
+// Schema: supabase-schema-parcelamentos-buscar-agora.sql.
+export async function solicitarBusca(ids) {
+  const { error } = await supabase
+    .from('parcelamentos')
+    .update({ busca_solicitada_em: new Date().toISOString() })
+    .in('id', ids);
+  if (!error) return;
+  if (/busca_solicitada_em/.test(error.message || '')) {
+    throw new Error('rode o supabase-schema-parcelamentos-buscar-agora.sql no Supabase.');
+  }
+  throw error;
+}
+
+export async function cancelarBusca(id) {
+  await atualizarParcelamento(id, { busca_solicitada_em: null });
+}
+
+// Esperando o robô pegar, ou com o robô trabalhando nele. O limite de 2h
+// solta o botão se o servidor cair no meio.
+export function buscaEmAndamento(p, agora = Date.now()) {
+  if (p.busca_solicitada_em) return true;
+  return p.ultima_busca_status === 'buscando'
+    && agora - new Date(p.ultima_busca_em || 0).getTime() < 2 * 3600 * 1000;
+}
+
 // ---------- IMPORTAÇÃO (passo 1: ler e conferir, sem gravar) ----------
 
 export async function prepararImportacao(arquivos, clientes, parcelamentos) {

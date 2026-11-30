@@ -92,6 +92,38 @@ def rodar(forcar: bool = False) -> None:
             aviso.texto("🤖 Parcelamentos: nenhuma guia PGFN pendente.\n" + linha_parcmei(parcmei))
         return
 
+    buscar(fila, parcmei)
+
+
+def rodar_pedidos() -> int:
+    """Pedidos do botão "Buscar guias agora" da tela Parcelamentos."""
+    pedidos = db.pegar_pedidos_de_busca()
+    if not pedidos:
+        return 0
+    hoje = datetime.now(TZ).date()
+    fila = []
+    for p in pedidos:
+        # emitir de novo pegaria a parcela seguinte: quem já tem a guia do mês fica de fora
+        if tem_guia_do_mes(p, hoje):
+            db.marcar_busca(p["id"], "ok", "A guia deste mês já estava no gestor.")
+        else:
+            fila.append(p)
+    log.info("Pedidos da tela: %d, %d na fila", len(pedidos), len(fila))
+    if fila:
+        feitos: set[str] = set()
+        try:
+            buscar(fila, [], feitos)
+        except Exception as e:
+            for p in fila:
+                if p["id"] not in feitos:
+                    db.marcar_busca(p["id"], "erro", f"O robô parou antes de buscar: {e}"[:300])
+            raise
+    return len(fila)
+
+
+def buscar(fila: list[dict], parcmei: list[dict], feitos: set[str] | None = None) -> None:
+    """Emite as guias da fila. `feitos` recebe os ids que já têm resultado gravado."""
+    feitos = set() if feitos is None else feitos
     aviso.texto(
         f"🤖 Robô de parcelamentos: {len(fila)} guia(s) PGFN pra buscar — "
         + ", ".join(nome_de(p) for p in fila)
@@ -139,6 +171,7 @@ def rodar(forcar: bool = False) -> None:
                     pass
                 db.marcar_busca(p["id"], "erro", str(e)[:300])
                 resultados.append(("❌", nome, str(e)[:200]))
+            feitos.add(p["id"])
         navegador.close()
 
     linhas = [f"{s} {n}: {m}" for s, n, m in resultados]
@@ -199,6 +232,7 @@ def agendar() -> None:
     log.info("Agenda: dias %s às %s (%s); e-CAC: dias da semana %s às %s", DIAS, HORA, TZ, ECAC_DIAS, ECAC_HORA)
     if ECAC_DIAS and ecac.configurado():
         log.warning("e-CAC desligado até configurar: %s", ecac.configurado())
+    erro_parc = ""
     erro_nfe = ""
     erro_mei = ""
     erro_oneflow = ""
@@ -224,6 +258,14 @@ def agendar() -> None:
             except Exception as e:  # noqa: BLE001
                 log.exception("Execução falhou")
                 aviso.texto(f"❌ Robô de parcelamentos falhou: {e}")
+        try:
+            rodar_pedidos()
+            erro_parc = ""
+        except Exception as e:  # noqa: BLE001
+            log.exception("Pedidos de busca de guias falharam")
+            if str(e) != erro_parc:  # roda a cada minuto: avisa só quando o erro muda
+                aviso.texto(f"❌ Robô de parcelamentos (busca pedida na tela) falhou: {e}")
+            erro_parc = str(e)
         if EMISSOR_ATIVO:
             try:
                 emissor.rodar()
