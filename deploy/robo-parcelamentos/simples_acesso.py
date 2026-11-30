@@ -58,10 +58,10 @@ def url_login(regime: str | None) -> str:
 
 
 # ---------------------------------------------------------------- gestor
-def credencial(cliente_id: str) -> dict:
+def credencial(acesso_id: str) -> dict:
     segredo = hashlib.sha256(f"{KEY}:gestor-interno".encode()).hexdigest()  # = lib/autenticacao.js
     r = requests.post(f"{GESTOR_URL}/.netlify/functions/simples-acesso", timeout=60,
-                      headers={"x-segredo-interno": segredo}, json={"acao": "credencial", "cliente_id": cliente_id})
+                      headers={"x-segredo-interno": segredo}, json={"acao": "credencial", "id": acesso_id})
     if r.status_code >= 400:
         raise RuntimeError(f"Gestor não entregou o código de acesso ({r.status_code}).")
     return r.json()
@@ -71,7 +71,7 @@ def pegar_testes() -> list[dict]:
     """Testes pedidos na tela; limpa a fila na mesma chamada."""
     try:
         return _req("PATCH", "/rest/v1/simples_acessos", params={
-            "teste_solicitado_em": "not.is.null", "select": "cliente_id,clientes(nome,cnpj,regime)",
+            "teste_solicitado_em": "not.is.null", "select": "id,nome,cnpj,mei,clientes(nome,cnpj,regime)",
         }, json={"teste_solicitado_em": None, "status": "testando", "mensagem": "O robô pegou o pedido", "testado_em": agora()},
             headers={"Prefer": "return=representation"}) or []
     except RuntimeError as e:
@@ -80,9 +80,15 @@ def pegar_testes() -> list[dict]:
         raise
 
 
-def marcar(cliente_id: str, status: str, msg: str) -> None:
+def empresa(acesso: dict) -> dict:
+    """{nome, cnpj, regime} da empresa cadastrada ou, no avulso, do próprio acesso."""
+    return acesso.get("clientes") or {
+        "nome": acesso.get("nome"), "cnpj": acesso.get("cnpj"), "regime": "MEI" if acesso.get("mei") else None}
+
+
+def marcar(acesso_id: str, status: str, msg: str) -> None:
     # só quem está em teste: se trocaram o código no meio, o resultado é do código antigo
-    _req("PATCH", "/rest/v1/simples_acessos", params={"cliente_id": f"eq.{cliente_id}", "status": "eq.testando"},
+    _req("PATCH", "/rest/v1/simples_acessos", params={"id": f"eq.{acesso_id}", "status": "eq.testando"},
          json={"status": status, "mensagem": msg[:300], "testado_em": agora()}, headers={"Prefer": "return=minimal"})
 
 
@@ -96,9 +102,9 @@ def _preencher(page: Page, seletor: str, valor: str) -> None:
 
 
 def entrar(page: Page, acesso: dict, minutos: int = MINUTOS) -> None:
-    """acesso: {cliente_id, clientes: {nome, cnpj, regime}}. Volta com a página logada."""
-    c = acesso["clientes"]
-    cred = credencial(acesso["cliente_id"])
+    """acesso: {id, clientes: {nome, cnpj, regime}} ou, avulso, {id, nome, cnpj, mei}. Volta com a página logada."""
+    c = empresa(acesso)
+    cred = credencial(acesso["id"])
     page.goto(url_login(c.get("regime")), wait_until="domcontentloaded")
     _preencher(page, CAMPO_CNPJ, re.sub(r"\D", "", c.get("cnpj") or ""))
     _preencher(page, CAMPO_CPF, cred["cpf"])
@@ -127,7 +133,7 @@ def entrar(page: Page, acesso: dict, minutos: int = MINUTOS) -> None:
 def rodar() -> int:
     testes = pegar_testes()
     for t in testes:
-        nome = (t.get("clientes") or {}).get("nome")
+        nome = empresa(t).get("nome")
         try:
             with sync_playwright() as pw:
                 navegador = pw.chromium.launch(headless=os.environ.get("ROBO_HEADLESS") == "1",
@@ -144,6 +150,6 @@ def rodar() -> int:
             log.warning("Teste de acesso do Simples falhou: %s", type(e).__name__)
             status = "erro"
             msg = str(e) if isinstance(e, (RuntimeError, NinguemResolveu)) else f"Falha ao abrir o portal ({type(e).__name__})."
-        marcar(t["cliente_id"], status, msg)
+        marcar(t["id"], status, msg)
         aviso.texto(f"{'✅' if status == 'ok' else '❌'} Acesso do Simples — {nome}: {msg}")
     return len(testes)
