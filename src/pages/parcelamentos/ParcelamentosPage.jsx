@@ -11,6 +11,7 @@ import {
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
+import CodigosAcessoSimples from './CodigosAcessoSimples'
 import {
   ORIGENS, listarParcelamentos, prepararImportacao, salvarGuia, urlDaGuia, atualizarParcelamento, vincularEmpresa,
   solicitarBusca, cancelarBusca, buscaEmAndamento,
@@ -221,6 +222,8 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
         <div className="metric"><div className="metric-label">Total mensal</div><div className="metric-value">{fmtMoeda(stats.mensal)}</div></div>
         <div className="metric"><div className="metric-label">Alertas</div><div className={`metric-value ${stats.alertas ? 'danger' : ''}`}>{stats.alertas}</div></div>
       </div>
+
+      <CodigosAcessoSimples clientes={clientes} clienteFixo={clienteFixo} />
 
       {/* Upload */}
       <div

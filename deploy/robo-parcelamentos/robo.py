@@ -44,6 +44,7 @@ import emissor
 import emissor_importar
 import nfse_mei
 import oneflow
+import simples_acesso
 import gestor_db as db
 import notificador as aviso
 import sispar
@@ -63,6 +64,8 @@ EMISSOR_ATIVO = os.environ.get("EMISSOR_ATIVO", "1") == "1"
 # NFS-e de MEI no Emissor Nacional (nfse_mei.py): olha a fila a cada minuto; MEI_ATIVO=0 desliga
 MEI_ATIVO = os.environ.get("MEI_ATIVO", "1") == "1"
 # Tarefas do OneFlow pedidas pelo gestor (oneflow.py): olha a fila a cada minuto; ONEFLOW_ATIVO=0 desliga
+# Teste do código de acesso do Simples (simples_acesso.py); SIMPLES_ATIVO=0 desliga
+SIMPLES_ATIVO = os.environ.get("SIMPLES_ATIVO", "1") == "1"
 ONEFLOW_ATIVO = os.environ.get("ONEFLOW_ATIVO", "1") == "1"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -236,6 +239,7 @@ def agendar() -> None:
     erro_nfe = ""
     erro_mei = ""
     erro_oneflow = ""
+    erro_simples = ""
     while True:
         agora = datetime.now(TZ)
         hoje = agora.date()
@@ -294,6 +298,15 @@ def agendar() -> None:
                 if str(e) != erro_oneflow:
                     aviso.texto(f"❌ Robô do OneFlow falhou: {e}")
                 erro_oneflow = str(e)
+        if SIMPLES_ATIVO:
+            try:
+                simples_acesso.rodar()
+                erro_simples = ""
+            except Exception as e:  # noqa: BLE001
+                log.exception("Teste de acesso do Simples falhou")
+                if str(e) != erro_simples:
+                    aviso.texto(f"❌ Teste de acesso do Simples falhou: {e}")
+                erro_simples = str(e)
         time.sleep(60)
 
 
