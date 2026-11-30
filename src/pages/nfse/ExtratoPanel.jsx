@@ -3,6 +3,8 @@ import { LandmarkIcon, PrinterIcon, XIcon, ClockIcon, SendIcon } from 'lucide-re
 import { useToast } from '../../components/shared'
 import { chavePainelPorId, urlPublica } from '../../lib/linksPublicos'
 import { chamarNfse } from './nfseApi'
+import DataEmissaoModal from './DataEmissaoModal'
+import { soDig, docFmt as cpfFmt, docValido, rotuloDoc } from './documento'
 
 // Emissão por extrato bancário: o escritório envia o extrato (PDF ou OFX), cada PIX recebido vira
 // uma linha com quem pagou (sugerido pelo cadastro e pelas notas anteriores), e os PIX conferidos
@@ -18,16 +20,6 @@ const card = { background: 'var(--surface)', border: '1px solid var(--border)', 
 const suave = { color: 'var(--text3)', fontSize: 12 }
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBR = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '')
-const cpfFmt = (c) => (c && c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c || '')
-const soDig = (v) => String(v || '').replace(/\D/g, '')
-function cpfValido(c) {
-  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false
-  for (const n of [9, 10]) {
-    const soma = c.slice(0, n).split('').reduce((s, x, i) => s + Number(x) * (n + 1 - i), 0)
-    if (((soma * 10) % 11) % 10 !== Number(c[n])) return false
-  }
-  return true
-}
 
 const SITUACAO = {
   identificado: ['Identificado', 'var(--ok-dim)', 'var(--ok)'],
@@ -53,7 +45,7 @@ const FILTROS = [
 ]
 // Pedido ao cliente ainda sem resposta: espera o cliente, não precisa de você
 const aguardaCliente = (l) => !l.tratado && !!l.pedido && !l.pedido.resposta
-const precisaDeVoce = (l, e) => !l.tratado && (e.emitir ? (!e.nome || !cpfValido(e.cpf)) : !aguardaCliente(l) && ['escolher', 'sem_cadastro'].includes(l.situacao))
+const precisaDeVoce = (l, e) => !l.tratado && (e.emitir ? (!e.nome || !docValido(e.cpf)) : !aguardaCliente(l) && ['escolher', 'sem_cadastro'].includes(l.situacao))
 // Onde dá para selecionar PIX para pedir ao cliente
 const FILTROS_PEDIDO = ['voce', 'pendentes']
 // Sem nota e sem decisão: continua pendente depois de criar o lote
@@ -80,6 +72,7 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
   const [ocupado, setOcupado] = useState(false)
   const [aviso, setAviso] = useState(null)
   const [anteriores, setAnteriores] = useState(null) // { total, valor } pendentes de extratos anteriores
+  const [perguntarData, setPerguntarData] = useState(false)
   const [paraCliente, setParaCliente] = useState(() => new Set()) // ids selecionados para pedir ao cliente
 
   async function contarAnteriores() {
@@ -151,7 +144,7 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
       const url = urlPublica({ notas: await chavePainelPorId(clienteId) })
       const linhas = sel.map((l) => `• ${dataBR(l.dataPix)} · ${brl(l.valor)}${l.nomeExtrato ? ` · "${l.nomeExtrato}"` : ''}`).join('\n')
       const texto = `Olá! ${sel.length === 1 ? 'Recebemos este PIX' : `Recebemos estes ${sel.length} PIX`} e o banco não mostra o nome completo de quem pagou:\n${linhas}\n\n`
-        + `Pode nos dizer o nome e o CPF de cada um (ou avisar se não foi atendimento)? É só responder neste link, que também está no seu painel:\n${url}`
+        + `Pode nos dizer o nome e o CPF (ou o CNPJ, se foi uma empresa) de cada um (ou avisar se não foi atendimento)? É só responder neste link, que também está no seu painel:\n${url}`
       const destino = `https://wa.me/?text=${encodeURIComponent(texto)}`
       if (aba) aba.location.href = destino; else window.open(destino, '_blank')
       show(`${sel.length} PIX pedido(s) ao cliente: aparecem no painel e no link de todas as notas.`)
@@ -195,15 +188,21 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
   const nSel = selecionaveis.filter((l) => paraCliente.has(l.id)).length
   const contagem = Object.fromEntries(Object.entries(passa).map(([k, f]) => [k, todos.filter((l) => f(l, escolhas[l.id] || {})).length]))
 
-  async function criarLote() {
+  // Confere os marcados e pergunta a data das notas; o lote só é criado depois da resposta
+  function pedirData() {
     const semNome = marcados.filter((l) => !escolhas[l.id].nome.trim())
     if (semNome.length) { show(`Falta o nome de quem pagou em ${semNome.length} PIX marcado(s)`); setFiltro('voce'); return }
-    const cpfErrado = marcados.filter((l) => escolhas[l.id].cpf && !cpfValido(escolhas[l.id].cpf))
-    if (cpfErrado.length) { show(`CPF inválido em ${cpfErrado.length} PIX marcado(s)`); setFiltro('voce'); return }
+    const cpfErrado = marcados.filter((l) => escolhas[l.id].cpf && !docValido(escolhas[l.id].cpf))
+    if (cpfErrado.length) { show(`CPF/CNPJ inválido em ${cpfErrado.length} PIX marcado(s)`); setFiltro('voce'); return }
+    setPerguntarData(true)
+  }
+
+  async function criarLote(dataEmissao) {
+    setPerguntarData(false)
     setOcupado(true)
     try {
       const r = await chamarNfse('extrato_criar_lote', {
-        cliente_id: clienteId, arquivo,
+        cliente_id: clienteId, arquivo, data_emissao: dataEmissao,
         itens: marcados.map((l) => {
           const e = escolhas[l.id]
           return { lancamento_id: l.lancamentoId, nome: e.nome.trim(), cpf: e.cpf, data: e.data, valor: l.valor, descricao_extrato: l.descricao,
@@ -338,15 +337,17 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
-        <button className="btn btn-accent" disabled={ocupado || !marcados.length} onClick={criarLote}>
+        <button className="btn btn-accent" disabled={ocupado || !marcados.length} onClick={pedirData}>
           Criar lote com {marcados.length} nota{marcados.length === 1 ? '' : 's'} · {brl(soma(marcados))}
         </button>
         <span style={suave}>
-          {pendentes.length ? `${pendentes.length} marcado(s) sem nome ou CPF: a nota entra como "falta dado" e você completa antes de emitir. ` : ''}
+          {pendentes.length ? `${pendentes.length} marcado(s) sem nome ou CPF/CNPJ: a nota entra como "falta dado" e você completa antes de emitir. ` : ''}
           {ficam.length ? `${ficam.length} sem decisão ficam pendentes e voltam em "Tratar pendentes". ` : ''}
           Nada é emitido agora: o lote vai para "Conferir e emitir".
         </span>
       </div>
+      {perguntarData && <DataEmissaoModal quantidade={marcados.length} rotuloData="data da coluna Data (a do PIX, se você não mudou)"
+        onConfirmar={criarLote} onCancelar={() => setPerguntarData(false)} />}
     </div>
   )
 }
@@ -382,7 +383,7 @@ function Linha({ l, e, pessoas, mudar, onNaoENota, onReabrir, onCancelarPedido, 
   const [rot, bg, cor] = SITUACAO[l.situacao]
   const foraDeUso = l.situacao === 'nao_receita'
   const opcoes = [...l.candidatos, ...pessoas.filter((p) => !l.candidatos.some((c) => c.cpf === p.cpf))]
-  const cpfRuim = e.cpf && !cpfValido(e.cpf)
+  const cpfRuim = e.cpf && !docValido(e.cpf)
   return (
     <tr style={{ opacity: e.emitir || l.pedido || l.situacao === 'escolher' || l.situacao === 'sem_cadastro' ? 1 : 0.6 }}>
       {colPedir}
@@ -397,8 +398,8 @@ function Linha({ l, e, pessoas, mudar, onNaoENota, onReabrir, onCancelarPedido, 
           <div style={{ display: 'grid', gap: 4 }}>
             <input placeholder="Nome completo de quem pagou" value={e.nome} onChange={(ev) => mudar({ nome: ev.target.value })} style={{ padding: '3px 6px', fontSize: 12 }} />
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input placeholder="CPF" value={cpfFmt(e.cpf)} onChange={(ev) => mudar({ cpf: soDig(ev.target.value).slice(0, 11) })}
-                style={{ padding: '3px 6px', fontSize: 12, width: 130, borderColor: cpfRuim ? 'var(--danger)' : undefined }} />
+              <input placeholder="CPF ou CNPJ" value={cpfFmt(e.cpf)} onChange={(ev) => mudar({ cpf: soDig(ev.target.value).slice(0, 14) })}
+                style={{ padding: '3px 6px', fontSize: 12, width: 150, borderColor: cpfRuim ? 'var(--danger)' : undefined }} />
               <label style={{ ...suave, display: 'flex', gap: 4, alignItems: 'center' }}>
                 <input type="checkbox" checked={e.salvar} onChange={(ev) => mudar({ salvar: ev.target.checked })} /> salvar no cadastro
               </label>
@@ -420,9 +421,9 @@ function Linha({ l, e, pessoas, mudar, onNaoENota, onReabrir, onCancelarPedido, 
               <optgroup label="Todos os clientes">
                 {pessoas.filter((p) => !l.candidatos.some((c) => c.cpf === p.cpf)).map((p) => <option key={p.cpf} value={p.cpf}>{p.nome} · {cpfFmt(p.cpf)}</option>)}
               </optgroup>
-              <option value="__digitar">Outra pessoa (digitar nome e CPF)…</option>
+              <option value="__digitar">Outra pessoa (digitar nome e CPF/CNPJ)…</option>
             </select>
-            {e.cpf && <span style={suave}>CPF {cpfFmt(e.cpf)}</span>}
+            {e.cpf && <span style={suave}>{rotuloDoc(e.cpf)} {cpfFmt(e.cpf)}</span>}
           </div>
         )}
       </td>
@@ -452,7 +453,7 @@ function Pedido({ pedido, onCancelar }) {
   return (
     <div style={caixa}>
       <b>Cliente respondeu</b>{pedido.respondidoEm ? ` em ${dataBR(pedido.respondidoEm)}` : ''}:{' '}
-      {r.nao_servico ? 'não é atendimento' : `${r.nome}${r.cpf ? ` · ${cpfFmt(r.cpf)}` : ' · sem CPF'}`}
+      {r.nao_servico ? 'não é atendimento' : `${r.nome}${r.cpf ? ` · ${cpfFmt(r.cpf)}` : ' · sem CPF/CNPJ'}`}
       {r.observacao ? ` · ${r.observacao}` : ''}
     </div>
   )

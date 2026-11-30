@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { UsersIcon, PlusIcon, UploadIcon, Trash2Icon, PencilIcon, SearchIcon } from 'lucide-react'
 import { Modal, useToast } from '../../components/shared'
 import { chamarNfse, listarTomadores, arquivoParaBase64 } from './nfseApi'
+import { docFmt as cpfFmt } from './documento'
 
 // Cadastro de clientes do prestador (tomadores das notas). Serve de base para o emissor: ao importar
 // atendimentos sem CPF, o CPF vem daqui quando o nome bate sem dúvida (ou por um apelido cadastrado).
@@ -9,7 +10,6 @@ import { chamarNfse, listarTomadores, arquivoParaBase64 } from './nfseApi'
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 16, marginBottom: 14 }
 const titulo = { fontSize: 14, fontWeight: 700, color: 'var(--text1)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }
 const suave = { color: 'var(--text3)', fontSize: 12 }
-const cpfFmt = (c) => (c && c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c || '')
 const brl = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
 const normalizar = (t) => (t || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
@@ -97,7 +97,7 @@ export default function TomadoresPanel({ clienteId }) {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
             <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
               <SearchIcon size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text3)' }} />
-              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome, apelido ou CPF" style={{ paddingLeft: 30 }} />
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome, apelido, CPF ou CNPJ" style={{ paddingLeft: 30 }} />
             </div>
             <button className="btn btn-accent" onClick={() => setEditando({ ...VAZIO })}><PlusIcon size={14} /> Novo cliente</button>
             <label className="btn" style={{ cursor: 'pointer' }}>
@@ -111,7 +111,7 @@ export default function TomadoresPanel({ clienteId }) {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
                 <tr style={{ color: 'var(--text3)', textAlign: 'left' }}>
-                  {['Nome', 'CPF', 'Apelidos', 'Descrição padrão', 'Valor padrão', ''].map((h) => (
+                  {['Nome', 'CPF/CNPJ', 'Apelidos', 'Descrição padrão', 'Valor padrão', ''].map((h) => (
                     <th key={h} style={{ padding: 6, borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap' }}>{h}</th>
                   ))}
                 </tr>
@@ -147,8 +147,8 @@ export default function TomadoresPanel({ clienteId }) {
           <div className="form-field"><label className="form-label">Nome (como sai na nota)</label>
             <input value={editando.nome} onChange={(e) => setEditando({ ...editando, nome: e.target.value })} autoFocus /></div>
           <div className="form-row">
-            <div className="form-field"><label className="form-label">CPF</label>
-              <input value={editando.cpf} onChange={(e) => setEditando({ ...editando, cpf: e.target.value })} placeholder="000.000.000-00" /></div>
+            <div className="form-field"><label className="form-label">CPF ou CNPJ</label>
+              <input value={editando.cpf} onChange={(e) => setEditando({ ...editando, cpf: e.target.value })} placeholder="000.000.000-00 ou 00.000.000/0000-00" /></div>
             <div className="form-field"><label className="form-label">Valor padrão</label>
               <input value={editando.valor_padrao} onChange={(e) => setEditando({ ...editando, valor_padrao: e.target.value })} placeholder="ex.: 480,00" /></div>
           </div>

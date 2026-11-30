@@ -7,7 +7,7 @@
 // inequívoca. Nome parecido mas não igual vira aviso com o candidato, para a pessoa confirmar.
 
 const { semAcento, soDigitos, parseValor } = require('./importador')
-const { cpfValido } = require('./validador')
+const { cpfValido, cnpjValido } = require('./validador')
 
 const PARTICULAS = new Set(['de', 'da', 'do', 'dos', 'das', 'e'])
 
@@ -60,7 +60,8 @@ function encontrarPorNome(nomeBruto, tomadores) {
   return { candidatos }
 }
 
-const fmtCpf = (c) => (c && c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c || 'sem CPF')
+const fmtCpf = (c) => (c && c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}`
+  : c && c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c || 'sem CPF')
 
 // Completa os registros importados com o cadastro. Não sobrescreve o que veio na mensagem, exceto o
 // nome quando o CPF veio do cadastro (a nota sai no nome do dono do CPF).
@@ -100,10 +101,14 @@ function completarComCadastro(registros, tomadores, { descricaoPadrao = '' } = {
 
 // ------------------------------------------------------------------------- planilha de clientes
 
+const ehCnpj = (d) => d.length >= 12 && d.length <= 14 && cnpjValido(d.padStart(14, '0'))
+
+// CPF ou CNPJ (o Excel come os zeros à esquerda)
 const ehCpf = (v) => {
   if (v === null || v === undefined || v === '') return false
   const d = soDigitos(typeof v === 'number' ? String(Math.trunc(v)) : v)
-  return d.length >= 9 && d.length <= 11 && !/[a-z]/i.test(String(v))
+  if (/[a-z]/i.test(String(v))) return false
+  return (d.length >= 9 && d.length <= 11) || ehCnpj(d)
 }
 
 // Lê uma planilha de controle de clientes (ex.: nome | CPF | Janeiro | Fevereiro | ...). Descobre sozinha
@@ -121,7 +126,7 @@ function lerPlanilhaTomadores(linhas) {
   // cabeçalho (linha com rótulos conhecidos) para colunas extras
   const rotulo = (v) => semAcento(String(v ?? '')).toLowerCase().trim()
   const extras = {}
-  const cab = linhas.find((l) => l.some((v) => /^(cpf|nome|cliente|endereco|cep|e-?mail|telefone|celular|descricao|servico|valor)$/.test(rotulo(v))))
+  const cab = linhas.find((l) => l.some((v) => /^(cpf|cnpj|cpf ?\/ ?cnpj|nome|cliente|endereco|cep|e-?mail|telefone|celular|descricao|servico|valor)$/.test(rotulo(v))))
   if (cab) {
     cab.forEach((v, c) => {
       const r = rotulo(v)
@@ -145,8 +150,10 @@ function lerPlanilhaTomadores(linhas) {
     const v = linha[colCpf]
     if (ehCpf(v)) {
       cpf = soDigitos(typeof v === 'number' ? String(Math.trunc(v)) : v)
-      if (cpf.length < 11) { avisos.push(`CPF completado com zeros à esquerda (${cpf})`); cpf = cpf.padStart(11, '0') }
-      if (!cpfValido(cpf)) avisos.push(`CPF ${fmtCpf(cpf)} com dígito verificador errado — confira`)
+      if (ehCnpj(cpf)) {
+        if (cpf.length < 14) { avisos.push(`CNPJ completado com zeros à esquerda (${cpf})`); cpf = cpf.padStart(14, '0') }
+      } else if (cpf.length < 11) { avisos.push(`CPF completado com zeros à esquerda (${cpf})`); cpf = cpf.padStart(11, '0') }
+      if (cpf.length === 11 && !cpfValido(cpf)) avisos.push(`CPF ${fmtCpf(cpf)} com dígito verificador errado — confira`)
     } else {
       avisos.push('Sem CPF na planilha')
     }

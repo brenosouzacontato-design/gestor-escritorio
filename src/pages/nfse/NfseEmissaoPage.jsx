@@ -6,6 +6,7 @@ import { Modal, useToast } from '../../components/shared'
 import { chamarNfse, listarLotes, listarNotas, listarNotasNaoEmitidas, baixarXml, arquivoParaBase64, totais, enviarNfseWhatsapp } from './nfseApi'
 import { baixarNfse } from '../painel/nfsePainelApi'
 import TomadoresPanel from './TomadoresPanel'
+import DataEmissaoModal from './DataEmissaoModal'
 import ExtratoPanel from './ExtratoPanel'
 import RecorrentesPanel from './RecorrentesPanel'
 import { chavePainelPorId, urlPublica } from '../../lib/linksPublicos'
@@ -370,6 +371,7 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
   const [notas, setNotas] = useState([])
   const [selecionadas, setSelecionadas] = useState(() => new Set())
   const [texto, setTexto] = useState('')
+  const [perguntarData, setPerguntarData] = useState(null) // { arquivo | null }: escolhendo a data antes de gerar o lote
   const [compMassa, setCompMassa] = useState('')
   const [filtro, setFiltro] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -432,14 +434,20 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
     } catch (e) { show(e.message) } finally { setOcupado(false) }
   }
 
-  async function importarTexto() {
-    const r = await acao(() => chamarNfse('importar', { cliente_id: clienteId, texto }), 'Mensagens importadas')
+  // A data das notas é sempre perguntada antes de gerar o lote
+  function comData(dataEmissao) {
+    const { arquivo } = perguntarData
+    setPerguntarData(null)
+    return arquivo ? importarPlanilha(arquivo, dataEmissao) : importarTexto(dataEmissao)
+  }
+
+  async function importarTexto(dataEmissao) {
+    const r = await acao(() => chamarNfse('importar', { cliente_id: clienteId, texto, data_emissao: dataEmissao }), 'Mensagens importadas')
     if (r) { setTexto(''); await carregarLotes(r.lote_id) }
   }
 
-  async function importarPlanilha(arquivo) {
-    if (!arquivo) return
-    const r = await acao(async () => chamarNfse('importar', { cliente_id: clienteId, planilha_base64: await arquivoParaBase64(arquivo), nome_arquivo: arquivo.name }), 'Planilha importada')
+  async function importarPlanilha(arquivo, dataEmissao) {
+    const r = await acao(async () => chamarNfse('importar', { cliente_id: clienteId, planilha_base64: await arquivoParaBase64(arquivo), nome_arquivo: arquivo.name, data_emissao: dataEmissao }), 'Planilha importada')
     if (r) await carregarLotes(r.lote_id)
   }
 
@@ -601,10 +609,10 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
             placeholder={'Cole aqui as mensagens do WhatsApp…\n\n[10:03, 13/10/2026] Fulana: Nome do Paciente\n123.456.789-09\nRua Tal 150\n22/01/26\nValor: 900,00\nDescrição do serviço'}
             style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} />
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-            <button className="btn btn-accent" disabled={ocupado || !texto.trim()} onClick={importarTexto}>Ler mensagens</button>
-            <span style={suave} title="Colunas: data, nome, cpf, endereco, cep, descricao, valor">ou planilha:</span>
+            <button className="btn btn-accent" disabled={ocupado || !texto.trim()} onClick={() => setPerguntarData({ arquivo: null })}>Ler mensagens</button>
+            <span style={suave} title="Colunas: data, nome, cpf (ou cnpj), endereco, cep, descricao, valor">ou planilha:</span>
             <input type="file" accept=".xlsx,.xls,.csv" style={{ width: 'auto' }} disabled={ocupado}
-              onChange={(e) => { importarPlanilha(e.target.files[0]); e.target.value = '' }} />
+              onChange={(e) => { const arquivo = e.target.files[0]; if (arquivo) setPerguntarData({ arquivo }); e.target.value = '' }} />
             {!extratoAberto && (
               <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => { setExtratoPendentes(false); setExtratoAberto(true) }} title="Cada PIX recebido no extrato vira uma sugestão de nota">
                 <LandmarkIcon size={14} /> Emitir pelo extrato bancário
@@ -808,6 +816,8 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
           </div>
         </div>
       )}
+
+      {perguntarData && <DataEmissaoModal onConfirmar={comData} onCancelar={() => setPerguntarData(null)} />}
 
       {confirmar && (
         <Modal onClose={() => setConfirmar(false)}>

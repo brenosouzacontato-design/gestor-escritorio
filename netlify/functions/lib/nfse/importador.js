@@ -9,8 +9,12 @@
 // Registro: { nome, cpf, endereco, cep, data ('AAAA-MM-DD'|null), valor ('1590.00'|null), descricao,
 //             autor, dataMensagem, origem, textoOriginal, avisos: [] }
 //
+// O campo cpf do registro guarda CPF (11 dígitos) ou CNPJ (14, tomador pessoa jurídica).
+//
 // Diferença de motor de regex: no Python, \b e \w reconhecem letras acentuadas; no JS não. Onde
 // isso importa, usamos fronteiras Unicode explícitas (LB/LA abaixo) com a flag "u".
+
+const { cnpjValido } = require('./validador')
 
 const L = '[\\p{L}\\p{N}_]'
 const LB = `(?<!${L})` // fronteira de palavra antes (equivale ao \b do Python)
@@ -99,8 +103,8 @@ const CAB_DATA_HORA = /^\[(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2})(?::\d{
 // 13/10/2026 10:03 - Nome: texto           (arquivo exportado)
 const CAB_EXPORTADO = /^(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2})\s+-\s+([^:]+?):\s?(.*)$/
 
-const ROTULO_NOME = re('^(?:nome|paciente|cliente|tomador)\\s*[:\\-]\\s*(.+)$', 'i')
-const ROTULO_CPF = re(`^cpf${LA}\\s*[:;,.\\-]*\\s*(.*)$`, 'i')
+const ROTULO_NOME = re('^(?:nome|paciente|cliente|tomador|raz[aã]o\\s+social)\\s*[:\\-]\\s*(.+)$', 'i')
+const ROTULO_CPF = re(`^(?:cpf\\s*(?:/|ou|e)\\s*cnpj|cnpj\\s*(?:/|ou|e)\\s*cpf|cpf|cnpj)${LA}\\s*[:;,.\\-]*\\s*(.*)$`, 'i')
 const ROTULO_ENDERECO = re('^(?:endere[cç]o|end\\.)\\s*[:\\-]?\\s*(.+)$', 'i')
 const ROTULO_CEP = re(`^cep${LA}\\s*[:\\-.]?\\s*(.+)$`, 'i')
 const ROTULO_DESCRICAO = re('^(?:descri[cç][aã]o|servi[cç]o|procedimento|tratamento|referente\\s+a|ref\\.?)\\s*[:\\-]\\s*(.+)$', 'i')
@@ -112,6 +116,10 @@ const SO_NUMEROS = /^[\d.\-\s/]+$/
 const DATA_EMBUTIDA = /(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?![\d/])/
 // Nome e CPF na mesma linha ("Izaura Gomes Pereira 971.570.666-53")
 const NOME_E_CPF = re('^(.+?)[\\s,\\-]*(?:cpf\\s*[:;,.\\-]*\\s*)?(\\d[\\d.\\-\\s]{9,16}\\d)$', 'i')
+// Nome e CNPJ na mesma linha ("Clínica 24 Horas Ltda 12.345.678/0001-95")
+const NOME_E_CNPJ = re('^(.*\\p{L}.*?)[\\s,;:\\-]+(?:cnpj\\s*[:;,.\\-]*\\s*)?(\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2})$', 'i')
+// Empresa pelo tipo societário (o nome pode ter número, & e /)
+const NOME_EMPRESA = re(`${LB}(?:ltda|s[./]a|eireli|epp)\\.?$`, 'i')
 const CEP = re(`(?:${LB}cep\\s*[:\\-.]?\\s*)?${LB}(\\d{2}\\.?\\d{3}-\\d{3})${LA}|${LB}cep\\s*[:\\-.]?\\s*(\\d{8})${LA}`, 'i')
 const CEP_SOZINHO = /^(\d{2}\.?\d{3}-\d{3}|\d{5}-\d{3})$/
 const TIPOS_LOGRADOURO = '(?:rua|r\\.|av\\.?|avenida|alameda|al\\.|travessa|tv\\.|pra[cç]a|rodovia|estrada|beco)'
@@ -178,11 +186,11 @@ function interpretarMensagem(linhas) {
   const definirCpf = (bruto) => {
     const digitos = soDigitos(bruto)
     if (reg.cpf && reg.cpf !== digitos) {
-      reg.avisos.push(`Mais de um CPF na mensagem; mantido ${reg.cpf}, ignorado ${digitos}`)
+      reg.avisos.push(`Mais de um CPF/CNPJ na mensagem; mantido ${reg.cpf}, ignorado ${digitos}`)
       return
     }
     reg.cpf = digitos
-    if (digitos.length !== 11) reg.avisos.push(`CPF com ${digitos.length} dígitos: '${bruto.trim()}'`)
+    if (![11, 14].includes(digitos.length)) reg.avisos.push(`CPF com ${digitos.length} dígitos: '${bruto.trim()}'`)
   }
 
   const definirEndereco = (texto) => {
@@ -237,11 +245,14 @@ function interpretarMensagem(linhas) {
       else reg.avisos.push(`Data inexistente: '${linha}'`)
     } else if (CEP_SOZINHO.test(linha)) {
       reg.cep = reg.cep || soDigitos(linha)
-    } else if (SO_NUMEROS.test(linha) && soDigitos(linha).length >= 9 && soDigitos(linha).length <= 12) {
+    } else if (SO_NUMEROS.test(linha) && ((soDigitos(linha).length >= 9 && soDigitos(linha).length <= 12) || soDigitos(linha).length === 14)) {
       definirCpf(linha)
     } else if (TELEFONE.test(linha)) {
       reg.avisos.push(`Telefone ignorado: '${linha}'`)
     } else if (!reg.nome && (m = linha.match(NOME_E_CPF)) && NOME.test(m[1]) && soDigitos(m[2]).length === 11) {
+      reg.nome = m[1].trim()
+      definirCpf(m[2])
+    } else if (!reg.nome && (m = linha.match(NOME_E_CNPJ)) && cnpjValido(soDigitos(m[2])) && !ENDERECO.test(linha)) {
       reg.nome = m[1].trim()
       definirCpf(m[2])
     } else if (ENDERECO.test(linha)) {
@@ -252,7 +263,7 @@ function interpretarMensagem(linhas) {
       foiEndereco = true
     } else if (ehFraseIgnorada(linha)) {
       // conversa
-    } else if (!reg.nome && NOME.test(linha)) {
+    } else if (!reg.nome && (NOME.test(linha) || NOME_EMPRESA.test(linha))) {
       reg.nome = linha
     } else {
       descricao.push(linha)
@@ -356,7 +367,8 @@ function importarTexto(texto) {
 const ALIASES_COLUNAS = {
   data: 'data', 'data atendimento': 'data', 'data do atendimento': 'data', data_atendimento: 'data',
   nome: 'nome', paciente: 'nome', cliente: 'nome', tomador: 'nome',
-  cpf: 'cpf',
+  cpf: 'cpf', cnpj: 'cpf', 'cpf/cnpj': 'cpf', 'cnpj/cpf': 'cpf', 'cpf / cnpj': 'cpf', 'cnpj / cpf': 'cpf',
+  'cpf ou cnpj': 'cpf', 'cnpj ou cpf': 'cpf', 'cpf cnpj': 'cpf', 'cpf e cnpj': 'cpf', documento: 'cpf',
   endereco: 'endereco', 'endereco completo': 'endereco',
   cep: 'cep',
   descricao: 'descricao', servico: 'descricao', procedimento: 'descricao', 'descricao do servico': 'descricao',
@@ -378,7 +390,10 @@ function registroDaLinha(valores, numeroLinha) {
     // Excel costuma comer o zero à esquerda do CPF
     reg.avisos.push(`CPF completado com zeros à esquerda (${digitos} → ${digitos.padStart(11, '0')})`)
     digitos = digitos.padStart(11, '0')
-  } else if (digitos && digitos.length !== 11) {
+  } else if ([12, 13].includes(digitos.length) && cnpjValido(digitos.padStart(14, '0'))) {
+    reg.avisos.push(`CNPJ completado com zeros à esquerda (${digitos} → ${digitos.padStart(14, '0')})`)
+    digitos = digitos.padStart(14, '0')
+  } else if (digitos && ![11, 14].includes(digitos.length)) {
     reg.avisos.push(`CPF com ${digitos.length} dígitos: '${cpf}'`)
   }
   reg.cpf = digitos
@@ -420,7 +435,10 @@ function importarLinhas(linhas) {
     const linha = linhas[j]
     if (!linha.some((c) => !vazio(c) && String(c).trim())) continue
     const valores = {}
-    colunas.forEach((col, k) => { if (col && k < linha.length) valores[col] = linha[k] })
+    colunas.forEach((col, k) => { 
+      // colunas CPF e CNPJ separadas caem no mesmo campo: fica a que estiver preenchida
+      if (col && k < linha.length && (vazio(valores[col]) || !vazio(linha[k]))) valores[col] = linha[k]
+    })
     registros.push(registroDaLinha(valores, j + 1))
   }
   return registros

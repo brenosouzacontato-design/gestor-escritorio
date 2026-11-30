@@ -71,7 +71,7 @@ const lotes = require('./lib/nfse/lotes')
 const { criarEmissor, EmissaoBloqueada } = require('./lib/nfse/emissor')
 const { importarTexto, importarLinhas, parseValor, soDigitos } = require('./lib/nfse/importador')
 const { completarComCadastro, lerPlanilhaTomadores, planejarImportacao } = require('./lib/nfse/tomadores')
-const { cpfValido, hojeBrasilia } = require('./lib/nfse/validador')
+const { documentoValido, hojeBrasilia } = require('./lib/nfse/validador')
 const recorrentes = require('./lib/nfse/recorrentes')
 const agendamentos = require('./lib/nfse/agendamentos')
 const { criarClienteAdn, sincronizar } = require('./lib/nfse/adn')
@@ -271,6 +271,7 @@ const acoes = {
     exigir(registros.length, 'Nenhum atendimento encontrado')
     // CPF, endereço e descrição que faltarem vêm do cadastro de clientes (só quando o nome bate sem dúvida)
     registros = completarComCadastro(registros, await repo.listarTomadores(empresa.cliente_id), { descricaoPadrao: empresa.descricao_padrao || '' })
+    registros = comDataEmissao(registros, p.data_emissao, empresa)
     const loteId = await lotes.criarLote(repo, { empresa, origem, descricao, registros })
     return { lote_id: loteId }
   },
@@ -678,6 +679,7 @@ Valor: ${brl(nota.valor)}`
     exigir(itens.length, 'Marque ao menos um PIX para emitir')
     const tomadores = await repo.listarTomadores(empresa.cliente_id)
     const cpfsCadastro = new Set(tomadores.map((t) => t.cpf).filter(Boolean))
+    comDataEmissao([], p.data_emissao, empresa) // data inválida: recusa antes de gravar qualquer coisa
     let registros = itens.map((it) => {
       const valor = parseValor(String(it.valor ?? ''))
       exigir(valor && Number(valor) > 0, 'Valor inválido em um dos PIX')
@@ -688,9 +690,9 @@ Valor: ${brl(nota.valor)}`
         dataMensagem: `extrato ${it.data.split('-').reverse().join('/')}`,
         textoOriginal: `Extrato: ${String(it.descricao_extrato || '').slice(0, 300)} — R$ ${valor.replace('.', ',')}`,
       })
-      if (!cpf) reg.avisos.push(`PIX de "${it.nome_extrato || '?'}" sem CPF: complete antes de emitir`)
+      if (!cpf) reg.avisos.push(`PIX de "${it.nome_extrato || '?'}" sem CPF/CNPJ: complete antes de emitir`)
       return { reg, nomeExtrato: String(it.nome_extrato || '').trim().slice(0, 60),
-        salvar: it.salvar_cadastro && cpf.length === 11 && cpfValido(cpf) && reg.nome && !cpfsCadastro.has(cpf) }
+        salvar: it.salvar_cadastro && documentoValido(cpf) && reg.nome && !cpfsCadastro.has(cpf) }
     })
     // Quem não estava no cadastro e foi identificado na conferência entra nele (na próxima vez já sai sugerido)
     let salvos = 0
@@ -699,12 +701,13 @@ Valor: ${brl(nota.valor)}`
       if (!salvar || cpfsCadastro.has(reg.cpf)) continue
       const apelidos = nomeExtrato && !norm(reg.nome).startsWith(norm(nomeExtrato)) ? [nomeExtrato] : []
       try {
-        await repo.salvarTomador(normalizarTomador({ nome: reg.nome, cpf: reg.cpf, apelidos }, empresa.cliente_id))
+        await gravarTomador(repo, normalizarTomador({ nome: reg.nome, cpf: reg.cpf, apelidos }, empresa.cliente_id))
         cpfsCadastro.add(reg.cpf)
         salvos += 1
       } catch (e) { reg.avisos.push(`Não entrou no cadastro de clientes: ${e.message}`) }
     }
     registros = completarComCadastro(registros.map((x) => x.reg), await repo.listarTomadores(empresa.cliente_id), { descricaoPadrao: empresa.descricao_padrao || '' })
+    registros = comDataEmissao(registros, p.data_emissao, empresa)
     const arquivo = String(p.arquivo || '').slice(0, 120)
     // nfse_lotes.origem ainda não tem 'extrato': o lote entra como planilha, com a descrição dizendo de onde veio
     const loteId = await lotes.criarLote(repo, { empresa, origem: 'planilha', descricao: `Extrato bancário${arquivo ? ` · ${arquivo}` : ''}`, registros })
@@ -724,7 +727,7 @@ Valor: ${brl(nota.valor)}`
 
   async tomador_salvar({ db, repo }, p) {
     const clienteId = await clienteExistente(db, p.cliente_id)
-    return { tomador: await repo.salvarTomador(normalizarTomador(p.tomador || {}, clienteId)) }
+    return { tomador: await gravarTomador(repo, normalizarTomador(p.tomador || {}, clienteId)) }
   },
 
   async tomador_excluir({ db, repo }, p) {
@@ -749,7 +752,7 @@ Valor: ${brl(nota.valor)}`
       if (item.acao === 'conflito') continue
       const { acao, avisos, ...t } = item
       try {
-        await repo.salvarTomador(normalizarTomador(t, clienteId, { aceitarCpfInvalido: true }))
+        await gravarTomador(repo, normalizarTomador(t, clienteId, { aceitarCpfInvalido: true }))
         gravados += 1
       } catch (e) {
         item.acao = 'erro'
@@ -901,14 +904,29 @@ async function clienteExistente(db, id) {
 
 const uuidOuId = (v) => { exigir(/^[\w-]{1,64}$/.test(String(v || '')), 'id inválido'); return v }
 
+// Data das notas escolhida na tela antes de gerar o lote ('AAAA-MM-DD' ou 'individual')
+function comDataEmissao(registros, dataEmissao, empresa) {
+  try { return lotes.aplicarDataEmissao(registros, dataEmissao, empresa) } catch (e) { throw new ErroHttp(400, e.message) }
+}
+
+// O banco só aceita CNPJ no cadastro depois de supabase-schema-nfse-tomadores-cnpj.sql
+async function gravarTomador(repo, tomador) {
+  try { return await repo.salvarTomador(tomador) } catch (e) {
+    if (/nfse_tomadores_cpf_check/.test(e.message)) {
+      throw new ErroHttp(409, 'Para guardar CNPJ no cadastro de clientes, falta rodar supabase-schema-nfse-tomadores-cnpj.sql no SQL Editor do Supabase.')
+    }
+    throw e
+  }
+}
+
 // Valida e limpa um tomador vindo da tela ou da planilha.
 function normalizarTomador(t, clienteId, { aceitarCpfInvalido = false } = {}) {
   const nome = String(t.nome || '').replace(/\s+/g, ' ').trim()
   exigir(nome, 'Informe o nome do cliente')
   const cpf = soDigitos(t.cpf || '')
-  exigir(!cpf || cpf.length === 11, `CPF de ${nome} precisa ter 11 dígitos`)
+  exigir(!cpf || [11, 14].includes(cpf.length), `CPF/CNPJ de ${nome} precisa ter 11 (CPF) ou 14 (CNPJ) dígitos`)
   // Da planilha, CPF com dígito errado entra para conferência (aparece com aviso); pela tela, não
-  exigir(!cpf || aceitarCpfInvalido || cpfValido(cpf), `CPF de ${nome} com dígito verificador errado`)
+  exigir(!cpf || aceitarCpfInvalido || documentoValido(cpf), `${cpf.length === 14 ? 'CNPJ' : 'CPF'} de ${nome} com dígito verificador errado`)
   const apelidos = (Array.isArray(t.apelidos) ? t.apelidos : String(t.apelidos || '').split(/[;,]/))
     .map((a) => String(a).replace(/\s+/g, ' ').trim()).filter(Boolean)
   const valor = t.valor_padrao === null || t.valor_padrao === undefined || t.valor_padrao === '' ? null : parseValor(String(t.valor_padrao))

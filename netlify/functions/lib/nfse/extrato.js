@@ -110,7 +110,7 @@ function lerExtrato(texto) {
 function montarPessoas({ tomadores = [], notasGestor = [], notasNacionais = [] }) {
   const porCpf = new Map()
   const pessoa = (cpf, nome) => {
-    if (!cpf || cpf.length !== 11) return null
+    if (!cpf || ![11, 14].includes(cpf.length)) return null // CPF ou CNPJ
     if (!porCpf.has(cpf)) porCpf.set(cpf, { cpf, nome: nome || '', nomes: new Set(), notas: [] })
     const p = porCpf.get(cpf)
     if (nome) { p.nomes.add(norm(nome)); if (!p.nome) p.nome = nome }
