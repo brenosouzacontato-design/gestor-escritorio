@@ -26,6 +26,22 @@ async function criarLote(repo, { empresa, origem, descricao = '', registros, hoj
   return loteId
 }
 
+// Data das notas escolhida antes de gerar o lote: 'AAAA-MM-DD' (única para todas) ou 'individual' (cada
+// nota com a sua). Vai para a competência (dCompet); a data do atendimento/PIX fica como está, senão duas
+// sessões do mesmo paciente com o mesmo valor virariam "duplicadas". Registro sem data recebe a única.
+// Sem escolha (outros caminhos), vale a regra da empresa.
+function aplicarDataEmissao(registros, dataEmissao, empresa, hoje = hojeBrasilia()) {
+  if (!dataEmissao) return registros
+  if (dataEmissao === 'individual') {
+    if (empresa.regra_competencia !== 'mes_da_emissao') return registros
+    return registros.map((r) => ({ ...r, competencia: r.data || null }))
+  }
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(String(dataEmissao)) ? parseData(dataEmissao) : null
+  if (!data) throw new Error('Data de emissão inválida')
+  if (data > hoje) throw new Error('A data de emissão não pode ser futura')
+  return registros.map((r) => ({ ...r, competencia: data, data: r.data || data }))
+}
+
 // Valida todas as notas editáveis do lote e marca duplicidades (CPF + data + valor).
 async function revalidarLote(repo, loteId, empresa, hoje = hojeBrasilia(), usuario = null) {
   const notas = await repo.listarNotasLote(loteId)
@@ -247,6 +263,6 @@ function totais(notas) {
 }
 
 module.exports = {
-  NotaNaoEditavel, criarLote, revalidarLote, atualizarNota, definirCompetencia, excluirNota, copiarNota,
+  NotaNaoEditavel, criarLote, aplicarDataEmissao, revalidarLote, atualizarNota, definirCompetencia, excluirNota, copiarNota,
   parseCompetencia, totais, confirmarComplementar, liberarDuplicidade, marcarCiente, travaAnterior,
 }

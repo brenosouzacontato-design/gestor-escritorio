@@ -49,7 +49,7 @@ function validar({ nome, cpf, data, valor, descricao, endereco, competencia = nu
   const erros = []
   if (cpf) {
     if (cpf.length === 14) { if (!cnpjValido(cpf)) erros.push('CNPJ com dígito verificador errado') }
-    else if (cpf.length !== 11) erros.push(`CPF com ${cpf.length} dígitos (precisa ter 11)`)
+    else if (cpf.length !== 11) erros.push(`CPF com ${cpf.length} dígitos (precisa ter 11, ou 14 se for CNPJ)`)
     else if (!cpfValido(cpf)) erros.push('CPF com dígito verificador errado')
   }
   if (presentes.valor && Number(valor) <= 0) erros.push('Valor precisa ser maior que zero')
