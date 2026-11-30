@@ -9,7 +9,8 @@ from unittest import mock  # noqa: E402
 import simples_acesso as s  # noqa: E402
 
 CPF, CODIGO = "52998224725", "123456789012"  # fictícios
-ACESSO = {"cliente_id": "c1", "clientes": {"nome": "EMPRESA X", "cnpj": "11.222.333/0001-81", "regime": "MEI"}}
+AVULSO = {"id": "a2", "nome": "AVULSO Y", "cnpj": "11444777000161", "mei": True, "clientes": None}
+ACESSO = {"id": "a1", "clientes": {"nome": "EMPRESA X", "cnpj": "11.222.333/0001-81", "regime": "MEI"}}
 
 
 class Pagina:
@@ -44,11 +45,11 @@ class Pagina:
         return L()
 
 
-def entrar(pagina, minutos=1):
+def entrar(pagina, minutos=1, acesso=ACESSO):
     with mock.patch.object(s, "credencial", return_value={"cpf": CPF, "codigo": CODIGO}), \
             mock.patch.object(s.aviso, "texto") as avisou:
         try:
-            s.entrar(pagina, ACESSO, minutos)
+            s.entrar(pagina, acesso, minutos)
             erro = None
         except Exception as e:  # noqa: BLE001
             erro = e
@@ -61,6 +62,13 @@ def test_entra():
     assert entrar(p) is None
     assert p.aberta == s.URL_MEI
     assert list(p.campos.values()) == ["11222333000181", CPF, CODIGO]
+
+
+def test_avulso_entra_com_os_proprios_dados():
+    for mei, url in ((True, s.URL_MEI), (False, s.URL_SIMPLES)):
+        p = Pagina([("login", True), ("Bem-vindo " * 20, False)])
+        assert entrar(p, acesso={**AVULSO, "mei": mei}) is None
+        assert p.aberta == url and list(p.campos.values())[0] == "11444777000161"
 
 
 def test_recusa_e_mascara():

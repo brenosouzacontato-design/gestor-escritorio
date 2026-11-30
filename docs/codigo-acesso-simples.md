@@ -3,6 +3,8 @@
 Em **Parcelamentos → Códigos de acesso do Simples** (ou na aba da empresa), o escritório cadastra o
 CPF do responsável e o código de acesso (12 dígitos) de cada empresa. O robô usa para entrar no portal.
 
+- **Avulso:** devedor sem cadastro em `clientes` (nome, CNPJ e regime próprios). Se o CNPJ for de uma
+  empresa cadastrada, a tela recusa e pede para escolher a empresa. SQL: `supabase-schema-simples-acessos-avulso.sql`.
 - **Guarda:** `simples_acessos` (`supabase-schema-simples-acessos.sql`), CPF e código cifrados com
   AES-256-GCM (`NFSE_CERT_KEY`, só no Netlify). Sem policy de RLS: o navegador não lê a tabela.
 - **Quem lê:** só o robô, pela function `simples-acesso` (ação `credencial`, com `x-segredo-interno`).

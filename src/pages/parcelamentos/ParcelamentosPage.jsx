@@ -223,7 +223,7 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
         <div className="metric"><div className="metric-label">Alertas</div><div className={`metric-value ${stats.alertas ? 'danger' : ''}`}>{stats.alertas}</div></div>
       </div>
 
-      <CodigosAcessoSimples clientes={clientes} clienteFixo={clienteFixo} />
+      <CodigosAcessoSimples clientes={clientes} clienteFixo={clienteFixo} parcelamentos={parcelamentos} />
 
       {/* Upload */}
       <div

@@ -1,5 +1,5 @@
 // CodigosAcessoSimples.jsx
-// Código de acesso do Simples Nacional por empresa (CPF do responsável + código), para o robô
+// Código de acesso do Simples Nacional por empresa ou avulso (devedor sem cadastro: nome e CNPJ próprios) (CPF do responsável + código), para o robô
 // entrar no portal. Fica cifrado no servidor (netlify/functions/simples-acesso.js) e não volta
 // para a tela. "Testar acesso" põe na fila do robô; o captcha é resolvido pela tela remota.
 import { useCallback, useEffect, useState } from 'react'
@@ -23,6 +23,7 @@ async function chamar(acao, dados = {}) {
 }
 
 const dig = (v) => String(v || '').replace(/\D/g, '')
+const fmtCnpj = (v) => dig(v).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
 const dataHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')
 const STATUS = {
   na_fila:  ['Na fila do robô', 'var(--info)'],
@@ -33,11 +34,11 @@ const STATUS = {
 }
 const suave = { fontSize: 11.5, color: 'var(--text3)' }
 
-export default function CodigosAcessoSimples({ clientes, clienteFixo = null }) {
+export default function CodigosAcessoSimples({ clientes, clienteFixo = null, parcelamentos = [] }) {
   const { show } = useToast()
   const [aberto, setAberto] = useState(false)
   const [acessos, setAcessos] = useState(null)
-  const [form, setForm] = useState(null) // { clienteId, cpf, codigo, troca }
+  const [form, setForm] = useState(null) // { tipo, clienteId, nome, cnpj, mei, cpf, codigo, troca: id }
   const [ocupado, setOcupado] = useState(false)
 
   const carregar = useCallback(async (silencioso = false) => {
@@ -61,15 +62,24 @@ export default function CodigosAcessoSimples({ clientes, clienteFixo = null }) {
   }
   const salvar = async (ev) => {
     ev.preventDefault()
-    if (await agir('salvar', { cliente_id: form.clienteId, cpf: dig(form.cpf), codigo: dig(form.codigo) }, 'Código salvo (cifrado).')) setForm(null)
+    const quem = form.troca ? { id: form.troca }
+      : form.tipo === 'avulso' ? { nome: form.nome.trim(), cnpj: dig(form.cnpj), mei: form.mei }
+        : { cliente_id: form.clienteId }
+    if (await agir('salvar', { ...quem, cpf: dig(form.cpf), codigo: dig(form.codigo) }, 'Código salvo (cifrado).')) setForm(null)
   }
 
   const porId = new Map(clientes.map((c) => [c.id, c]))
-  const linhas = (acessos || []).filter((a) => porId.has(a.cliente_id))
-    .sort((a, b) => porId.get(a.cliente_id).nome.localeCompare(porId.get(b.cliente_id).nome))
+  const nomeDe = (a) => (a.cliente_id ? porId.get(a.cliente_id)?.nome : a.nome) || '—'
+  const linhas = (acessos || []).filter((a) => !a.cliente_id || porId.has(a.cliente_id))
+    .sort((a, b) => nomeDe(a).localeCompare(nomeDe(b)))
+  // devedores avulsos dos parcelamentos (com CNPJ) que ainda não têm código: sugestões do formulário
+  const sugestoes = [...new Map(parcelamentos
+    .filter((x) => !x.cliente_id && dig(x.documento_devedor).length === 14 && !linhas.some((a) => a.cnpj === dig(x.documento_devedor)))
+    .map((x) => [dig(x.documento_devedor), x])).values()]
   const semCodigo = clientes.filter((c) => dig(c.cnpj).length === 14 && c.ativo !== false && !linhas.some((a) => a.cliente_id === c.id))
-  const podeCadastrar = clienteFixo ? semCodigo.some((c) => c.id === clienteFixo) : semCodigo.length > 0
-  const formOk = form?.clienteId && dig(form.cpf).length === 11 && dig(form.codigo).length === 12
+  const podeCadastrar = clienteFixo ? semCodigo.some((c) => c.id === clienteFixo) : true
+  const quemOk = form && (form.troca || (form.tipo === 'avulso' ? form.nome.trim() && dig(form.cnpj).length === 14 : form.clienteId))
+  const formOk = quemOk && dig(form.cpf).length === 11 && dig(form.codigo).length === 12
 
   return (
     <div className="card" style={{ marginBottom: 16 }}>
@@ -88,12 +98,13 @@ export default function CodigosAcessoSimples({ clientes, clienteFixo = null }) {
           {acessos === null && <div style={suave}>Carregando…</div>}
           {linhas.map((a) => {
             const [rotulo, cor] = STATUS[a.status] || ['Não testado', 'var(--text3)']
-            const id = { cliente_id: a.cliente_id }
+            const id = { id: a.id }
             return (
-              <div key={a.cliente_id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '7px 0', borderTop: '1px solid var(--border)' }}>
+              <div key={a.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '7px 0', borderTop: '1px solid var(--border)' }}>
                 <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text1)' }}>{porId.get(a.cliente_id).nome}</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text1)' }}>{nomeDe(a)}{!a.cliente_id && <span style={{ ...suave, fontWeight: 400 }}> · avulso</span>}</div>
                   <div style={suave}>
+                    {a.cnpj ? `CNPJ ${fmtCnpj(a.cnpj)} · ` : ''}
                     CPF ***.***.***-{a.cpf_final} · <b style={{ color: cor }}>{rotulo}</b>
                     {a.testado_em && a.status !== 'na_fila' ? ` em ${dataHora(a.testado_em)}` : ''}
                     {a.mensagem && a.status !== 'ok' ? ` · ${a.mensagem}` : ''}
@@ -102,25 +113,63 @@ export default function CodigosAcessoSimples({ clientes, clienteFixo = null }) {
                 {a.status === 'na_fila'
                   ? <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => agir('cancelar_teste', id, 'Teste cancelado.')}>Cancelar teste</button>
                   : <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => agir('testar', id, 'Pedido enviado. O robô manda o link no WhatsApp.')}>Testar acesso</button>}
-                <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => setForm({ clienteId: a.cliente_id, cpf: '', codigo: '', troca: true })}>Trocar</button>
+                <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => setForm({ cpf: '', codigo: '', troca: a.id, nomeTroca: nomeDe(a) })}>Trocar</button>
                 <button className="btn btn-ghost btn-sm" disabled={ocupado}
-                  onClick={() => window.confirm(`Excluir o código de acesso de ${porId.get(a.cliente_id).nome}?`) && agir('excluir', id, 'Código excluído.')}>Excluir</button>
+                  onClick={() => window.confirm(`Excluir o código de acesso de ${nomeDe(a)}?`) && agir('excluir', id, 'Código excluído.')}>Excluir</button>
               </div>
             )
           })}
           {acessos !== null && !linhas.length && !form && <div style={suave}>Nenhum código cadastrado.</div>}
 
           {!form && podeCadastrar && acessos !== null && (
-            <button className="btn btn-accent btn-sm" style={{ marginTop: 10 }} onClick={() => setForm({ clienteId: clienteFixo || '', cpf: '', codigo: '' })}>Cadastrar código</button>
+            <button className="btn btn-accent btn-sm" style={{ marginTop: 10 }} onClick={() => setForm({ tipo: 'empresa', clienteId: clienteFixo || '', nome: '', cnpj: '', mei: true, cpf: '', codigo: '' })}>Cadastrar código</button>
           )}
           {form && (
             <form onSubmit={salvar} autoComplete="off" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
-              <div style={{ flex: '1 1 240px' }}>
+              {!form.troca && !clienteFixo && (
+                <div style={{ flex: '1 0 100%', display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5, color: 'var(--text2)' }}>
+                  {[['empresa', 'Empresa cadastrada'], ['avulso', 'Avulso (sem cadastro)']].map(([v, l]) => (
+                    <label key={v} style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+                      <input type="radio" name="simples-tipo" style={{ width: 'auto', margin: 0 }} checked={form.tipo === v} onChange={() => setForm((f) => ({ ...f, tipo: v }))} /> {l}
+                    </label>
+                  ))}
+                </div>
+              )}
+              {!form.troca && form.tipo === 'avulso' && (
+                <>
+                  {sugestoes.length > 0 && (
+                    <div style={{ flex: '1 0 100%', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={suave}>Dos parcelamentos avulsos:</span>
+                      {sugestoes.map((x) => (
+                        <button key={x.id} type="button" className="btn btn-ghost btn-sm"
+                          onClick={() => setForm((f) => ({ ...f, nome: x.nome_devedor || '', cnpj: fmtCnpj(x.documento_devedor), mei: x.origem === 'PARCMEI' || f.mei }))}>
+                          {x.nome_devedor || fmtCnpj(x.documento_devedor)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ flex: '2 1 200px' }}>
+                    <label className="form-label" htmlFor="simples-nome">Nome</label>
+                    <input id="simples-nome" autoComplete="off" maxLength={120} value={form.nome} onChange={(e) => setForm((f) => ({ ...f, nome: e.target.value }))} />
+                  </div>
+                  <div style={{ flex: '1 1 160px' }}>
+                    <label className="form-label" htmlFor="simples-cnpj">CNPJ</label>
+                    <input id="simples-cnpj" inputMode="numeric" autoComplete="off" maxLength={18} value={form.cnpj} onChange={(e) => setForm((f) => ({ ...f, cnpj: e.target.value }))} />
+                  </div>
+                  <div style={{ flex: '1 1 140px' }}>
+                    <label className="form-label" htmlFor="simples-mei">Regime</label>
+                    <select id="simples-mei" value={form.mei ? 'mei' : 'sn'} onChange={(e) => setForm((f) => ({ ...f, mei: e.target.value === 'mei' }))}>
+                      <option value="mei">MEI</option><option value="sn">Simples Nacional</option>
+                    </select>
+                  </div>
+                </>
+              )}
+              {(form.troca || form.tipo !== 'avulso') && <div style={{ flex: '1 1 240px' }}>
                 <label className="form-label">Empresa</label>
                 {form.troca || clienteFixo
-                  ? <div style={{ fontSize: 12.5, padding: '7px 0' }}>{porId.get(form.clienteId)?.nome}</div>
+                  ? <div style={{ fontSize: 12.5, padding: '7px 0' }}>{form.nomeTroca || porId.get(form.clienteId)?.nome}</div>
                   : <EmpresaCombobox empresas={semCodigo} value={form.clienteId} onChange={(id) => setForm((f) => ({ ...f, clienteId: id }))} />}
-              </div>
+              </div>}
               <div style={{ flex: '1 1 150px' }}>
                 <label className="form-label" htmlFor="simples-cpf">CPF do responsável</label>
                 <input id="simples-cpf" inputMode="numeric" autoComplete="off" maxLength={14} value={form.cpf} onChange={(e) => setForm((f) => ({ ...f, cpf: e.target.value }))} />
