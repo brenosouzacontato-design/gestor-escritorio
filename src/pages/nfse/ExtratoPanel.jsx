@@ -4,6 +4,7 @@ import { useToast } from '../../components/shared'
 import { chavePainelPorId, urlPublica } from '../../lib/linksPublicos'
 import { chamarNfse } from './nfseApi'
 import DataEmissaoModal from './DataEmissaoModal'
+import { limparNomeResposta } from './periodo'
 import { soDig, docFmt as cpfFmt, docValido, rotuloDoc } from './documento'
 
 // Emissão por extrato bancário: o escritório envia o extrato (PDF ou OFX), cada PIX recebido vira
@@ -61,8 +62,10 @@ async function textoDoArquivo(arquivo) {
   return arquivo.text()
 }
 
+// foco: id do lançamento guardado; mostra só ele (botão "Criar nota" da visão por período), para não
+// criar junto as notas dos outros PIX.
 // abrirPendentes: abre já nos pendentes de extratos anteriores (aviso "o cliente respondeu" da tela de emissão)
-export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirPendentes = false }) {
+export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirPendentes = false, foco = null }) {
   const { show } = useToast()
   const [arquivo, setArquivo] = useState('')
   const [lancamentos, setLancamentos] = useState(null)
@@ -90,7 +93,7 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
       // o cliente disse quem pagou: já vem preenchido e marcado (o escritório confere)
       const resp = !l.tratado && l.pedido?.resposta?.nome ? l.pedido.resposta : null
       return [l.id, resp
-        ? { emitir: true, nome: resp.nome, cpf: resp.cpf || '', data: l.dataPix, salvar: true, digitar: true }
+        ? { emitir: true, nome: limparNomeResposta(resp.nome), cpf: resp.cpf || '', data: l.dataPix, salvar: true, digitar: true }
         : { emitir: l.emitir, nome: l.sugerido?.nome || '', cpf: l.sugerido?.cpf || '', data: l.dataPix, salvar: true, digitar: l.situacao === 'sem_cadastro' }]
     })))
     setParaCliente(new Set())
@@ -111,7 +114,9 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
     try {
       const r = await chamarNfse('extrato_pendentes', { cliente_id: clienteId })
       if (!r.lancamentos.length) { show(r.aviso || 'Nenhum lançamento pendente'); return }
-      carregar(r, 'Pendentes de extratos anteriores')
+      const so = foco ? r.lancamentos.filter((l) => l.lancamentoId === foco) : r.lancamentos
+      if (!so.length) { show('Este PIX já foi tratado'); if (onFechar) onFechar(); return }
+      carregar({ ...r, lancamentos: so }, foco ? 'PIX escolhido na visão por período' : 'Pendentes de extratos anteriores')
     } catch (e) { show(e.message) } finally { setOcupado(false) }
   }
 
@@ -281,7 +286,9 @@ export default function ExtratoPanel({ clienteId, onLoteCriado, onFechar, abrirP
         <span style={suave}>{arquivo}</span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className="btn" onClick={imprimir}><PrinterIcon size={14} /> Imprimir relatório</button>
-          <button className="btn btn-ghost" onClick={() => { setLancamentos(null); contarAnteriores() }}>Trocar extrato</button>
+          {foco
+            ? <button className="btn btn-ghost" onClick={onFechar}>Fechar</button>
+            : <button className="btn btn-ghost" onClick={() => { setLancamentos(null); contarAnteriores() }}>Trocar extrato</button>}
         </div>
       </div>
       {aviso && <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 8, background: 'var(--warn-dim)', color: 'var(--warn)', marginBottom: 10 }}>{aviso}</div>}

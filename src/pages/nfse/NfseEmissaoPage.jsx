@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
-import { FileSignatureIcon, LandmarkIcon, UploadIcon, ShieldCheckIcon, SendIcon, RefreshCwIcon, CopyIcon, Trash2Icon, FileCodeIcon, SettingsIcon, CheckCircleIcon, AlertTriangleIcon, InboxIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { FileSignatureIcon, LandmarkIcon, SearchIcon, UploadIcon, ShieldCheckIcon, SendIcon, RefreshCwIcon, CopyIcon, Trash2Icon, FileCodeIcon, SettingsIcon, CheckCircleIcon, AlertTriangleIcon, InboxIcon } from 'lucide-react'
 import { useStore } from '../../store'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import { Modal, useToast } from '../../components/shared'
-import { chamarNfse, listarLotes, listarNotas, listarNotasNaoEmitidas, baixarXml, arquivoParaBase64, totais, enviarNfseWhatsapp } from './nfseApi'
+import { chamarNfse, listarLotes, listarNotas, listarNotasEmpresa, listarNotasNaoEmitidas, baixarXml, arquivoParaBase64, totais, enviarNfseWhatsapp } from './nfseApi'
 import { baixarNfse } from '../painel/nfsePainelApi'
 import TomadoresPanel from './TomadoresPanel'
 import DataEmissaoModal from './DataEmissaoModal'
 import ExtratoPanel from './ExtratoPanel'
 import RecorrentesPanel from './RecorrentesPanel'
+import { PERIODOS, intervalo, dataDaNota, noPeriodo, buscaNota, buscaPix, pixSemNota, limparNomeResposta } from './periodo'
 import { chavePainelPorId, urlPublica } from '../../lib/linksPublicos'
 
 // Emissão de NFS-e pela API da Sefin Nacional, por empresa. Ver docs/nfse-emissao.md.
@@ -83,6 +84,7 @@ function MensagemSefin({ texto, cor }) {
 // Abas da conferência: o que fazer com cada nota
 const ABAS = [
   ['', 'Todas', () => true],
+  ['pix', 'PIX sem nota', () => false],
   ['pronto', 'Prontas', (n) => situacao(n) === 'pronto'],
   ['pendente', 'Falta dado', (n) => situacao(n) === 'pendente'],
   ['decidir', 'Precisa decidir', (n) => ['complementar', 'ja_emitida'].includes(situacao(n)) && !n.ciente_em],
@@ -92,6 +94,8 @@ const ABAS = [
   ['ciente', 'Já emitidas (cliente ciente)', (n) => !!n.ciente_em && EDITAVEL(n)],
 ]
 const DICA_ABA = {
+  pix: 'PIX recebidos que ainda não viraram nota. Use "Criar nota" na linha: ela entra num lote para conferir e emitir.',
+  atencao: 'Falta dado, tem erro, precisa de decisão, foi recusada ou ficou sem resposta.',
   pronto: 'Conferidas e prontas. Use "Emitir" para mandar todas (ou só as que você marcar).',
   pendente: 'Falta algum dado (borda tracejada). Preencha na própria linha ou espere o cliente completar no painel.',
   decidir: 'O paciente já tem NFS-e parecida. Escolha em cada linha: emitir só a diferença, emitir o valor cheio (é outro serviço) ou remover do lote.',
@@ -322,7 +326,7 @@ function resumirNaoEmitidas(notas, lotes) {
 
 // Aviso no topo: o que o cliente respondeu no painel (PIX identificados) e as notas que ficaram
 // paradas em lotes (a tela abre no lote mais recente; as antigas não apareciam).
-function AvisoEsperando({ esperando, lotes, loteAtual, onConferirRespostas, onAbrirLote }) {
+function AvisoEsperando({ esperando, lotes, loteAtual, onConferirRespostas, onAbrirLote, onVerTodas }) {
   if (!esperando) return null
   const grupos = resumirNaoEmitidas(esperando.notas || [], lotes)
   if (!esperando.respondidos && !grupos.length) return null
@@ -337,7 +341,13 @@ function AvisoEsperando({ esperando, lotes, loteAtual, onConferirRespostas, onAb
             <button className="btn btn-accent" style={{ marginLeft: 'auto' }} onClick={onConferirRespostas}>Conferir respostas</button>
           </div>
         )}
-        {grupos.map((g) => (
+        {grupos.length > 1 && (
+          <div style={linha}>
+            <span>Notas de {grupos.length} lotes sem emitir: <b>{grupos.reduce((s, g) => s + g.prontas, 0)}</b> pronta(s) ({brl(grupos.reduce((s, g) => s + g.valorProntas, 0))}) · <b>{grupos.reduce((s, g) => s + g.faltam, 0)}</b> com dado faltando</span>
+            <button className="btn btn-accent" style={{ marginLeft: 'auto' }} onClick={onVerTodas}>Ver todas juntas</button>
+          </div>
+        )}
+        {grupos.length === 1 && grupos.map((g) => (
           <div key={g.loteId} style={linha}>
             <span>
               Lote {g.lote ? `${dataHora(g.lote.criado_em)} · ${g.lote.descricao || g.lote.origem}` : 'sem nome'}:{' '}
@@ -356,6 +366,34 @@ function AvisoEsperando({ esperando, lotes, loteAtual, onConferirRespostas, onAb
   )
 }
 
+// PIX que ainda não virou nota, na mesma tabela das notas (visão por período)
+function LinhaPix({ l, ocupado, onCriar }) {
+  const r = l.pedido?.resposta
+  const doc = r?.nome ? r.cpf : l.sugerido?.cpf
+  const td = { padding: '5px 8px' }
+  return (
+    <tr style={{ background: 'var(--warn-dim)', borderBottom: '1px solid var(--border)', verticalAlign: 'top' }}>
+      <td />
+      <td style={{ padding: '8px 6px' }}><Pill tipo="pendente">PIX sem nota</Pill></td>
+      <td style={td}><b>{(r?.nome ? limparNomeResposta(r.nome) : l.sugerido?.nome || l.nomeExtrato) || 'Não identificado'}</b><div style={suave}>{cpfFmt(doc)}</div></td>
+      <td style={td}>{dataBR(l.dataPix)}</td>
+      <td style={{ ...td, textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>{valorBR(l.valor)}</td>
+      <td style={{ ...td, ...suave }}>No extrato: {l.descricao}</td>
+      <td style={{ padding: 6 }}>
+        <div style={{ color: 'var(--warn)', fontWeight: 600 }}>
+          {r?.nao_servico ? 'Cliente disse que não é atendimento'
+            : r ? `Cliente respondeu em ${dataBR(l.pedido.respondidoEm)}: falta criar a nota`
+              : l.pedido ? `Aguardando o cliente desde ${dataBR(l.pedido.em)}`
+                : l.sugerido ? 'Falta conferir e criar a nota' : 'Falta dizer quem pagou'}
+        </div>
+        {r?.observacao && <div style={suave}>{r.observacao}</div>}
+        <button className={`btn ${r?.nome ? 'btn-accent' : ''}`} style={{ marginTop: 6 }} disabled={ocupado} onClick={onCriar}>{r?.nao_servico ? 'Conferir' : 'Criar nota'}</button>
+      </td>
+      <td />
+    </tr>
+  )
+}
+
 // ---------------------------------------------------------------- página
 
 // clienteFixo: aberta dentro da aba da empresa (EmpresaAbaPage) — sem trocar de
@@ -368,7 +406,7 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
   const [status, setStatus] = useState(null)
   const [lotes, setLotes] = useState([])
   const [loteId, setLoteId] = useState('')
-  const [notas, setNotas] = useState([])
+  const [carregadas, setNotas] = useState([])
   const [selecionadas, setSelecionadas] = useState(() => new Set())
   const [texto, setTexto] = useState('')
   const [perguntarData, setPerguntarData] = useState(null) // { arquivo | null }: escolhendo a data antes de gerar o lote
@@ -380,6 +418,15 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
   const [previa, setPrevia] = useState(null)
   const [extratoAberto, setExtratoAberto] = useState(false)
   const [extratoPendentes, setExtratoPendentes] = useState(false) // abrir o extrato já nos pendentes
+  const [extratoFoco, setExtratoFoco] = useState(null) // PIX escolhido na visão por período ("Criar nota")
+  const [modo, setModo] = useState('periodo') // 'periodo' (todos os lotes) | 'lote'
+  const [periodo, setPeriodo] = useState('tres')
+  const [datas, setDatas] = useState(() => intervalo('tres', hoje()))
+  const [base, setBase] = useState('atendimento') // data usada no filtro: atendimento | competencia
+  const [busca, setBusca] = useState('')
+  const [pix, setPix] = useState([]) // PIX guardados ainda sem nota
+  const pedidoNotas = useRef(0) // só a leitura mais recente vale (troca rápida de empresa, modo ou lote)
+  const pedidoPix = useRef(0)
   const [esperando, setEsperando] = useState(null) // { respondidos, valorRespondidos, notas }
 
   const ambiente = status?.empresa?.ambiente
@@ -398,9 +445,11 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
     setLoteId(alvo)
   }
 
-  async function carregarNotas(id = loteId) {
-    if (!id) { setNotas([]); return }
-    const n = await listarNotas(id)
+  async function carregarNotas() {
+    const vez = ++pedidoNotas.current
+    if (modo === 'lote' ? !loteId : !clienteId || !ambiente) { setNotas([]); return }
+    const n = modo === 'lote' ? await listarNotas(loteId) : await listarNotasEmpresa(clienteId, ambiente)
+    if (vez !== pedidoNotas.current) return
     setNotas(n)
     // Seleção vale para notas ainda editáveis (competência em massa); a emissão usa só as prontas
     setSelecionadas((s) => new Set([...s].filter((x) => n.some((y) => y.id === x && EDITAVEL(y)))))
@@ -408,11 +457,32 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
 
   useEffect(() => {
     if (!clienteFixo) localStorage.setItem('nfse-cliente', clienteId)
-    setStatus(null); setLotes([]); setLoteId(''); setNotas([]); setSelecionadas(new Set()); setExtratoAberto(false)
+    setStatus(null); setLotes([]); setLoteId(''); setNotas([]); setPix([]); setBusca(''); setFiltro(''); setSelecionadas(new Set()); setExtratoAberto(false); setExtratoFoco(null)
     carregarStatus(clienteId)
   }, [clienteId])
   useEffect(() => { carregarLotes().catch((e) => show(e.message)) }, [clienteId, ambiente])
-  useEffect(() => { carregarNotas().catch((e) => show(e.message)) }, [loteId])
+  useEffect(() => { carregarNotas().catch((e) => show(e.message)) }, [clienteId, ambiente, modo, modo === 'lote' ? loteId : ''])
+
+  // PIX guardados que ainda não viraram nota: não estão em lote nenhum, só aparecem por aqui
+  async function carregarPix() {
+    const vez = ++pedidoPix.current
+    if (!clienteId || !ambiente) { setPix([]); return }
+    try {
+      const r = await chamarNfse('extrato_pendentes', { cliente_id: clienteId })
+      if (vez === pedidoPix.current) setPix((r.lancamentos || []).filter(pixSemNota))
+    } catch (e) { if (vez === pedidoPix.current) { setPix([]); show(`PIX sem nota não carregados: ${e.message}`) } }
+  }
+  useEffect(() => { carregarPix() }, [clienteId, ambiente])
+  // O que está marcado é sempre o que está à vista: trocou o recorte, desmarca
+  useEffect(() => { setSelecionadas(new Set()) }, [modo, loteId, datas, base, busca])
+
+  const rolar = (id) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 50)
+  function abrirLote(id) { setModo('lote'); setLoteId(id); setBusca(''); setFiltro('') }
+  function escolherPeriodo(p) { setPeriodo(p); setDatas(intervalo(p, hoje())) }
+  function verTodas() { setModo('periodo'); escolherPeriodo('tudo'); setBusca(''); setFiltro('abertas'); rolar('nfse-conferir') }
+  function criarNotaDoPix(l) { setExtratoFoco(l.lancamentoId); setExtratoPendentes(true); setExtratoAberto(true); rolar('nfse-importar') }
+  function fecharExtrato() { setExtratoAberto(false); setExtratoPendentes(false); setExtratoFoco(null); carregarEsperando(); carregarPix() }
+  async function irParaLoteNovo(id) { abrirLote(id); await carregarLotes(id); carregarPix(); rolar('nfse-conferir') }
 
   // O que o cliente respondeu no painel e as notas paradas em lotes antigos (aviso no topo)
   async function carregarEsperando() {
@@ -423,7 +493,7 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
     ])
     setEsperando({ respondidos: extrato?.respondidos || 0, valorRespondidos: extrato?.valorRespondidos || 0, notas: naoEmitidas })
   }
-  useEffect(() => { carregarEsperando() }, [clienteId, ambiente, lotes, notas])
+  useEffect(() => { carregarEsperando() }, [clienteId, ambiente, lotes, carregadas])
 
   async function acao(fn, msgOk) {
     setOcupado(true)
@@ -443,12 +513,12 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
 
   async function importarTexto(dataEmissao) {
     const r = await acao(() => chamarNfse('importar', { cliente_id: clienteId, texto, data_emissao: dataEmissao }), 'Mensagens importadas')
-    if (r) { setTexto(''); await carregarLotes(r.lote_id) }
+    if (r) { setTexto(''); await irParaLoteNovo(r.lote_id) }
   }
 
   async function importarPlanilha(arquivo, dataEmissao) {
     const r = await acao(async () => chamarNfse('importar', { cliente_id: clienteId, planilha_base64: await arquivoParaBase64(arquivo), nome_arquivo: arquivo.name, data_emissao: dataEmissao }), 'Planilha importada')
-    if (r) await carregarLotes(r.lote_id)
+    if (r) await irParaLoteNovo(r.lote_id)
   }
 
   async function editar(nota, campo, valor) {
@@ -532,15 +602,30 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
     if (r) setPrevia(r)
   }
 
+  const regra = status?.empresa?.regra_competencia
+  const porPeriodo = modo === 'periodo'
+  const diaDe = (n) => dataDaNota(n, base, regra)
+  const achadas = carregadas.filter((n) => buscaNota(n, busca))
+  const notas = porPeriodo
+    ? achadas.filter((n) => noPeriodo(diaDe(n), datas)).sort((a, b) => diaDe(b).localeCompare(diaDe(a)) || String(b.criado_em).localeCompare(String(a.criado_em)))
+    : achadas
+  const pixAchados = porPeriodo ? pix.filter((l) => buscaPix(l, busca)) : []
+  const pixVisiveis = pixAchados.filter((l) => noPeriodo(l.dataPix, datas)).sort((a, b) => b.dataPix.localeCompare(a.dataPix))
+  const foraDoPeriodo = porPeriodo && busca.trim() ? achadas.length - notas.length + pixAchados.length - pixVisiveis.length : 0
+  const nomeLote = new Map(lotes.map((l) => [l.id, `${dataHora(l.criado_em)} · ${l.descricao || l.origem}`]))
   const t = totais(notas)
   const abaAtual = ABAS.find(([id]) => id === filtro) || ABAS[0]
-  const visiveis = notas.filter(abaAtual[2])
+  // atencao e abertas não são abas: vêm do quadro do topo e de "Ver todas juntas"
+  const precisam = notas.filter((n) => ['pendente', 'invalido', 'rejeitada', 'indeterminada', 'enviada', 'numero_reservado', 'complementar', 'ja_emitida'].includes(situacao(n)) && !n.ciente_em && !n.copiada_para)
+  const visiveis = filtro === 'atencao' ? precisam : filtro === 'abertas' ? notas.filter(EDITAVEL) : notas.filter(abaAtual[2])
+  const pixNaTabela = filtro === '' || filtro === 'pix' ? pixVisiveis : []
+  const soma = (ns) => ns.reduce((s, n) => s + Number(n.valor || 0), 0)
   const prontas = notas.filter((n) => n.estado === 'validada')
   const editaveis = notas.filter(EDITAVEL)
   const marcadas = notas.filter((n) => selecionadas.has(n.id)) // para competência em massa
   const sel = marcadas.filter((n) => n.estado === 'validada') // o que de fato pode ser emitido
   const totalSel = sel.reduce((s, n) => s + Number(n.valor || 0), 0)
-  const conta = (f) => notas.filter(f).length
+  const conta = (f, id) => (id === 'pix' ? pixVisiveis.length : notas.filter(f).length + (id === '' ? pixVisiveis.length : 0))
   // Sem nada marcado, "Emitir" manda todas as prontas
   const alvoEmissao = sel.length ? sel : prontas
   const totalAlvo = alvoEmissao.reduce((s, n) => s + Number(n.valor || 0), 0)
@@ -552,6 +637,10 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
 
   // Campo que falta fica com borda tracejada e "preencher", para completar ali mesmo
   const inp = (n, campo, valor, largura, extra = {}) => {
+    if (!EDITAVEL(n)) { // já emitida ou enviada: só leitura, com o texto inteiro à vista
+      const { width, minWidth, ...estilo } = extra.style || {}
+      return <div title={extra.title} style={{ padding: '3px 6px', fontSize: 12, overflowWrap: 'anywhere', ...estilo }}>{valor}</div>
+    }
     const falta = EDITAVEL(n) && n.pendencias.includes(PENDENCIA[campo])
     return (
       <input key={`${n.id}-${campo}-${valor}`} defaultValue={valor} disabled={!EDITAVEL(n) || ocupado}
@@ -594,16 +683,16 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
       {!clienteId && <div style={{ ...card, ...suave }}>Escolha a empresa para configurar ou emitir.</div>}
       {clienteId && status && <Configuracao clienteId={clienteId} status={status} onAtualizado={setStatus} />}
       {clienteId && <TomadoresPanel clienteId={clienteId} />}
-      {status?.configurada && ambiente && <RecorrentesPanel clienteId={clienteId} ambiente={ambiente} onEmitida={() => carregarLotes().catch(() => {})} />}
+      {status?.configurada && ambiente && <RecorrentesPanel clienteId={clienteId} ambiente={ambiente} onEmitida={() => { carregarLotes().catch(() => {}); carregarNotas().catch(() => {}) }} />}
 
       {status?.configurada && (
-        <AvisoEsperando esperando={esperando} lotes={lotes} loteAtual={loteId}
-          onConferirRespostas={() => { setExtratoPendentes(true); setExtratoAberto(true) }}
-          onAbrirLote={(id) => { setLoteId(id); setTimeout(() => document.getElementById('nfse-conferir')?.scrollIntoView({ behavior: 'smooth' }), 50) }} />
+        <AvisoEsperando esperando={esperando} lotes={lotes} loteAtual={porPeriodo ? null : loteId}
+          onConferirRespostas={() => { setExtratoFoco(null); setExtratoPendentes(true); setExtratoAberto(true); rolar('nfse-importar') }}
+          onAbrirLote={(id) => { abrirLote(id); rolar('nfse-conferir') }} onVerTodas={verTodas} />
       )}
 
       {status?.configurada && (
-        <div style={card}>
+        <div style={card} id="nfse-importar">
           <h3 style={titulo}><UploadIcon size={16} /> Importar atendimentos</h3>
           <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={texto ? 5 : 2}
             placeholder={'Cole aqui as mensagens do WhatsApp…\n\n[10:03, 13/10/2026] Fulana: Nome do Paciente\n123.456.789-09\nRua Tal 150\n22/01/26\nValor: 900,00\nDescrição do serviço'}
@@ -614,43 +703,86 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
             <input type="file" accept=".xlsx,.xls,.csv" style={{ width: 'auto' }} disabled={ocupado}
               onChange={(e) => { const arquivo = e.target.files[0]; if (arquivo) setPerguntarData({ arquivo }); e.target.value = '' }} />
             {!extratoAberto && (
-              <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => { setExtratoPendentes(false); setExtratoAberto(true) }} title="Cada PIX recebido no extrato vira uma sugestão de nota">
+              <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => { setExtratoFoco(null); setExtratoPendentes(false); setExtratoAberto(true) }} title="Cada PIX recebido no extrato vira uma sugestão de nota">
                 <LandmarkIcon size={14} /> Emitir pelo extrato bancário
               </button>
             )}
           </div>
           {extratoAberto && (
             <div style={{ marginTop: 12 }}>
-              <ExtratoPanel clienteId={clienteId} abrirPendentes={extratoPendentes} onFechar={() => { setExtratoAberto(false); carregarEsperando() }}
-                onLoteCriado={async (id) => { setExtratoAberto(false); setExtratoPendentes(false); await carregarLotes(id) }} />
+              <ExtratoPanel key={`${clienteId}-${extratoFoco || extratoPendentes}`} clienteId={clienteId} abrirPendentes={extratoPendentes} foco={extratoFoco} onFechar={fecharExtrato}
+                onLoteCriado={async (id) => { setExtratoAberto(false); setExtratoPendentes(false); setExtratoFoco(null); await irParaLoteNovo(id) }} />
             </div>
           )}
         </div>
       )}
 
-      {status?.configurada && lotes.length > 0 && (
+      {status?.configurada && (lotes.length > 0 || pix.length > 0) && (
         <div style={card} id="nfse-conferir">
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
             <h3 style={{ ...titulo, margin: 0 }}><SendIcon size={16} /> Conferir e emitir</h3>
-            <select value={loteId} onChange={(e) => setLoteId(e.target.value)} style={{ width: 'auto', minWidth: 260, marginLeft: 'auto' }} title="Lote (cada importação vira um lote)">
+            <div role="group" aria-label="Forma de ver as notas" style={{ display: 'flex', gap: 4 }}>
+              {[['periodo', 'Por período'], ['lote', 'Por lote']].map(([id, r]) => (
+                <button key={id} type="button" aria-pressed={modo === id} className={`btn ${modo === id ? 'btn-accent' : 'btn-ghost'}`} disabled={ocupado} onClick={() => { setModo(id); setFiltro('') }}>{r}</button>
+              ))}
+            </div>
+            <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 380, marginLeft: 'auto' }}>
+              <SearchIcon size={14} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text3)' }} />
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} disabled={ocupado} aria-label="Procurar nota" placeholder="Nome, CPF/CNPJ, nº da nota ou valor" style={{ width: '100%', paddingLeft: 30 }} />
+            </div>
+            {!porPeriodo && <select value={loteId} disabled={ocupado} onChange={(e) => setLoteId(e.target.value)} style={{ width: 'auto', minWidth: 260, maxWidth: '100%' }} title="Lote (cada importação vira um lote)">
               {lotes.map((l) => <option key={l.id} value={l.id}>{new Date(l.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {l.descricao || l.origem}</option>)}
-            </select>
-            <button className="btn btn-icon btn-ghost" title="Atualizar" onClick={() => carregarNotas()}><RefreshCwIcon size={16} /></button>
+            </select>}
+            <button className="btn btn-icon btn-ghost" title="Atualizar" disabled={ocupado} onClick={() => { carregarNotas().catch((e) => show(e.message)); carregarPix() }}><RefreshCwIcon size={16} /></button>
           </div>
 
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline', marginBottom: 12, fontSize: 13 }}>
-            {[['Lote', brl(t.servico), 'var(--text1)'], ['Emitido', brl(t.emitido), 'var(--ok)'], ['Falta', brl(t.faltando), t.faltando > 0 ? 'var(--warn)' : 'var(--text3)']].map(([r, v, cor]) => (
-              <span key={r}><span style={suave}>{r} </span><b style={{ color: cor, fontSize: 15 }}>{v}</b></span>
+          {porPeriodo && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+              <select value={periodo} disabled={ocupado} aria-label="Período" onChange={(e) => escolherPeriodo(e.target.value)} style={{ width: 'auto' }}>
+                {PERIODOS.map(([id, r]) => <option key={id} value={id}>{r}</option>)}
+                {periodo === 'datas' && <option value="datas">Datas escolhidas</option>}
+              </select>
+              {[['de', 'De'], ['ate', 'até']].map(([c, r]) => (
+                <label key={c} style={{ ...suave, display: 'flex', gap: 6, alignItems: 'center' }}>{r}
+                  <input type="date" value={datas[c]} disabled={ocupado} onChange={(e) => { setPeriodo('datas'); setDatas({ ...datas, [c]: e.target.value }) }} style={{ width: 145 }} />
+                </label>
+              ))}
+              <select value={base} disabled={ocupado} aria-label="Data usada no período" onChange={(e) => setBase(e.target.value)} style={{ width: 'auto' }}>
+                <option value="atendimento">pela data do atendimento</option>
+                <option value="competencia">pela competência</option>
+              </select>
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, marginBottom: 12 }}>
+            {[
+              ['emitidas', 'Emitidas', conta((n) => n.estado === 'autorizada'), t.emitido, 'var(--ok)'],
+              ['pronto', 'Prontas para emitir', conta((n) => situacao(n) === 'pronto'), soma(notas.filter((n) => situacao(n) === 'pronto')), 'var(--accent)'],
+              ['atencao', 'Precisam de atenção', precisam.length, soma(precisam), 'var(--danger)'],
+              ...(porPeriodo ? [['pix', 'PIX sem nota', pixVisiveis.length, soma(pixVisiveis), 'var(--warn)']] : []),
+            ].map(([id, r, q, v, cor]) => (
+              <button key={id} type="button" aria-pressed={filtro === id} onClick={() => setFiltro(filtro === id ? '' : id)}
+                style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 8, padding: '8px 12px', background: filtro === id ? 'var(--surface2)' : 'transparent', border: `1px solid ${filtro === id ? 'var(--accent)' : 'var(--border)'}` }}>
+                <div style={suave}>{r}</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: q ? cor : 'var(--text3)' }}>{q} <span style={{ fontSize: 12, fontWeight: 600 }}>{brl(v)}</span></div>
+              </button>
             ))}
           </div>
 
+          {foraDoPeriodo > 0 && (
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '8px 10px', borderRadius: 8, background: 'var(--info-dim)', fontSize: 13, marginBottom: 10 }}>
+              <span>Mais <b>{foraDoPeriodo}</b> resultado(s) desta busca fora do período.</span>
+              <button className="btn" style={{ marginLeft: 'auto' }} disabled={ocupado} onClick={() => escolherPeriodo('tudo')}>Procurar em todo o período</button>
+            </div>
+          )}
+
           {/* Abas: o que fazer com cada nota */}
-          {ABAS.filter(([id, , f]) => id && conta(f)).length > 1 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+          {ABAS.filter(([id, , f]) => id && conta(f, id)).length > 1 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
             {ABAS.map(([id, rotulo, f]) => {
-              const q = conta(f)
+              const q = conta(f, id)
               if (id && !q) return null
               const ativa = filtro === id
-              const alerta = ['decidir', 'pendente', 'invalido', 'problema'].includes(id)
+              const alerta = ['pix', 'decidir', 'pendente', 'invalido', 'problema'].includes(id)
               return (
                 <button key={id || 'todas'} type="button" onClick={() => setFiltro(id)}
                   style={{ fontSize: 12, fontWeight: 700, borderRadius: 99, padding: '5px 12px', cursor: 'pointer',
@@ -700,7 +832,8 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
                 </tr>
               </thead>
               <tbody>
-                {visiveis.length === 0 && <tr><td colSpan={8} style={{ padding: 16, ...suave, textAlign: 'center' }}>Nenhuma nota nesta aba.</td></tr>}
+                {visiveis.length === 0 && pixNaTabela.length === 0 && <tr><td colSpan={8} style={{ padding: 16, ...suave, textAlign: 'center' }}>{busca.trim() ? 'Nada encontrado com esta busca.' : filtro ? 'Nenhuma nota nesta aba.' : porPeriodo ? 'Nenhuma nota neste período.' : 'Nenhuma nota neste lote.'}</td></tr>}
+                {pixNaTabela.map((l) => <LinhaPix key={`pix-${l.id}`} l={l} ocupado={ocupado} onCriar={() => criarNotaDoPix(l)} />)}
                 {visiveis.map((n) => {
                   const tipo = situacao(n)
                   const fundo = { pendente: 'var(--warn-dim)', invalido: 'var(--danger-dim)', rejeitada: 'var(--danger-dim)', indeterminada: 'var(--warn-dim)', complementar: 'var(--info-dim)' }[tipo]
@@ -797,6 +930,8 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
                           {n.pendencias.length > 0 && <div style={{ color: 'var(--warn)', fontWeight: 600 }}>Falta: {n.pendencias.join(', ')}</div>}
                           {n.avisos.map((a) => <div key={a} style={suave}>• {a}</div>)}
                         </>}
+                        {porPeriodo && nomeLote.has(n.lote_id) && <div><a href="#" style={{ ...suave, fontSize: 11 }} title="Abrir só este lote"
+                          onClick={(e) => { e.preventDefault(); if (!ocupado) abrirLote(n.lote_id) }}>lote {nomeLote.get(n.lote_id)}</a></div>}
                         {n.observacao_cliente && <div style={{ color: 'var(--info)', whiteSpace: 'pre-wrap' }}>💬 Cliente: {n.observacao_cliente}</div>}
                         {n.n_dps && n.estado !== 'autorizada' && <div style={{ ...suave, fontSize: 11 }}>DPS série {n.serie} nº {n.n_dps}</div>}
                         {n.texto_original && <details><summary style={{ ...suave, cursor: 'pointer' }}>mensagem original{n.autor ? ` de ${n.autor}` : ''}</summary>
@@ -826,6 +961,9 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
           {ambiente === 'producao' && <p style={{ color: 'var(--danger)', fontWeight: 600, textAlign: 'center' }}>Notas fiscais reais.</p>}
           <p><b>{alvoEmissao.length}</b> nota(s), total <b>{brl(totalAlvo)}</b>.</p>
           <p>Competência: <b>{competencias}</b></p>
+          <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', fontSize: 12 }}>
+            {alvoEmissao.map((n) => <div key={n.id} style={{ display: 'flex', gap: 10, padding: '2px 0' }}><span>{dataBR(n.data)}</span><span style={{ flex: 1 }}>{n.nome}</span><b>{brl(n.valor)}</b></div>)}
+          </div>
           <p style={suave}>{empresas.find((e) => e.id === clienteId)?.nome} · série DPS {status.empresa.serie_dps}</p>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
             <button className="btn" onClick={() => setConfirmar(false)}>Cancelar</button>
