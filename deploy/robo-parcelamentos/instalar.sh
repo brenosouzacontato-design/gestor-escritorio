@@ -81,7 +81,7 @@ EVOLUTION_INSTANCE=$EVOLUTION_INSTANCE
 NOTIFICAR_WHATSAPP=$NOTIFICAR_WHATSAPP
 TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN
 TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID
-LINK_TELA_REMOTA="https://$DOMINIO/robo/vnc.html?autoconnect=1&resize=scale&path=robo/websockify"
+LINK_TELA_REMOTA="https://$DOMINIO/robo/vnc.html?autoconnect=1&resize=scale&path=robo/websockify&v=2"
 DIAS_EXECUCAO=$DIAS_EXECUCAO
 HORA_EXECUCAO=$HORA_EXECUCAO
 MINUTOS_CAPTCHA=$MINUTOS_CAPTCHA
@@ -106,14 +106,35 @@ umask 022
 
 # ── 2. Tela remota no Caddy da Evolution ───────────────────────────────
 HASH=$(docker run --rm caddy:2.8 caddy hash-password --plaintext "$ROBO_SENHA")
+# O Safari/iPhone não repete a senha no websocket: quem abre a página com a senha recebe
+# um cookie que só vale para o websocket. O header fica em "route", depois do basic_auth,
+# para o cookie nunca sair sem senha; "no-store" evita página em cache sem cookie.
+COOKIE=$(openssl rand -hex 32)
 cat > "$WPP/Caddyfile.robo" <<EOF
-	handle_path /robo/* {
-		basic_auth {
-			$ROBO_USUARIO $HASH
+	@robo_tela {
+		path /robo/websockify
+		header_regexp tela Cookie (^|;\\s*)robo_tela=$COOKIE(;|\$)
+	}
+	handle @robo_tela {
+		uri strip_prefix /robo
+		reverse_proxy robo-parcelamentos:6080 {
+			header_up -Cookie
 		}
-		reverse_proxy robo-parcelamentos:6080
+	}
+	handle_path /robo/* {
+		route {
+			basic_auth {
+				$ROBO_USUARIO $HASH
+			}
+			header +Set-Cookie "robo_tela=$COOKIE; Path=/robo/; Max-Age=43200; Secure; HttpOnly; SameSite=Strict"
+			header Cache-Control "no-store"
+			reverse_proxy robo-parcelamentos:6080 {
+				header_up -Cookie
+			}
+		}
 	}
 EOF
+chmod 600 "$WPP/Caddyfile.robo"
 # mesmo modelo de Caddyfile do deploy/whatsapp/instalar.sh (que também inclui Caddyfile.*)
 EXTRA=""
 for f in "$WPP"/Caddyfile.*; do [ -f "$f" ] && EXTRA="$EXTRA$(cat "$f")"$'\n'; done
@@ -124,6 +145,7 @@ $EXTRA	handle {
 	}
 }
 EOF
+chmod 600 "$WPP/Caddyfile"
 
 # ── 3. Sobe o robô e recarrega o Caddy ─────────────────────────────────
 echo ">> Construindo o robô (a primeira vez demora alguns minutos)..."
@@ -142,7 +164,7 @@ cat <<EOF
  (se cair em fim de semana, na segunda) e avisa no WhatsApp.
 
  Tela remota (pra resolver o captcha, abre no celular):
-   https://$DOMINIO/robo/vnc.html?autoconnect=1&resize=scale&path=robo/websockify
+   https://$DOMINIO/robo/vnc.html?autoconnect=1&resize=scale&path=robo/websockify&v=2
    usuário: $ROBO_USUARIO
    senha:   $ROBO_SENHA
 
