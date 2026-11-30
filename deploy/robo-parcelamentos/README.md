@@ -19,6 +19,10 @@ e manda o PDF no WhatsApp. Roda no mesmo servidor da Evolution API (`deploy/what
 5. "Situação do parcelamento não permite emissão" vira alerta na tela do gestor.
 6. No fim, resumo no WhatsApp — incluindo os PARCMEI sem guia do mês (ainda manuais).
 
+**Buscar na hora:** os botões "Buscar guias agora" (todas sem guia do mês) e "Buscar guia"
+(uma só) da tela Parcelamentos põem o pedido na fila; o robô olha a cada minuto e segue os
+passos 2 a 6. Requer `supabase-schema-parcelamentos-buscar-agora.sql`. Só PGFN.
+
 Telegram é opcional: preencha `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no `.env`.
 
 ## Instalar (no servidor, como root)

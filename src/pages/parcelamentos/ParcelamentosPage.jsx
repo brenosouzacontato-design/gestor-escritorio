@@ -6,13 +6,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   LayersIcon, UploadCloudIcon, FileIcon, XIcon, ChevronDownIcon, ChevronUpIcon,
-  AlertTriangleIcon, CheckCircleIcon, ExternalLinkIcon, SearchIcon, RefreshCwIcon, UserIcon,
+  AlertTriangleIcon, CheckCircleIcon, ExternalLinkIcon, SearchIcon, RefreshCwIcon, UserIcon, DownloadIcon,
 } from 'lucide-react'
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import {
   ORIGENS, listarParcelamentos, prepararImportacao, salvarGuia, urlDaGuia, atualizarParcelamento, vincularEmpresa,
+  solicitarBusca, cancelarBusca, buscaEmAndamento,
 } from './parcelamentosApi'
 
 const fmtMoeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
@@ -35,6 +36,7 @@ const STATUS_BUSCA = {
   ok:                  { label: 'Guia buscada', color: 'var(--ok)' },
   erro:                { label: 'Erro na busca', color: 'var(--danger)' },
   nao_permite_emissao: { label: 'Situação não permite emissão', color: 'var(--danger)' },
+  buscando:            { label: 'Robô buscando', color: 'var(--info)' },
   aguardando_captcha:  { label: 'Aguardando captcha', color: 'var(--warn)' },
 }
 
@@ -62,11 +64,14 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
   const [filtroOrigem, setFiltroOrigem] = useState('todos')
   const [aberto, setAberto] = useState(null)
 
-  const carregar = async () => {
-    setCarregando(true)
+  const [solicitando, setSolicitando] = useState(false)
+
+  // silencioso: atualiza sem trocar a lista pelo "carregando"
+  const carregar = async ({ silencioso = false } = {}) => {
+    if (!silencioso) setCarregando(true)
     try { setParcelamentos(await listarParcelamentos()) }
-    catch (e) { show?.('Erro ao carregar parcelamentos: ' + e.message) }
-    setCarregando(false)
+    catch (e) { if (!silencioso) show?.('Erro ao carregar parcelamentos: ' + e.message) }
+    if (!silencioso) setCarregando(false)
   }
   useEffect(() => { carregar() }, [])
 
@@ -136,6 +141,39 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
     }
   }, [daEmpresa])
 
+  // ---------- buscar agora ----------
+  // só PGFN: o robô ainda não emite PARCMEI. Com a guia do mês já anexada,
+  // emitir de novo traria a parcela seguinte.
+  const podeBuscar = (p) => p.origem === 'PGFN' && p.status === 'ativo' && !!p.documento_devedor && !!p.conta
+    && !(p.ultima_guia_vencimento || '').startsWith(mesAtual())
+  const pendentes = daEmpresa.filter((p) => podeBuscar(p) && p.busca_automatica && !buscaEmAndamento(p))
+  // "aguardando captcha" também muda sozinho: acompanha enquanto for recente
+  const acompanhar = daEmpresa.some((p) => buscaEmAndamento(p)
+    || (p.ultima_busca_status === 'aguardando_captcha' && Date.now() - new Date(p.ultima_busca_em || 0).getTime() < 40 * 60 * 1000))
+
+  useEffect(() => {
+    if (!acompanhar) return undefined
+    const t = setInterval(() => carregar({ silencioso: true }), 15000)
+    return () => clearInterval(t)
+  }, [acompanhar]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const buscarAgora = async (lista) => {
+    const nomes = lista.map((p) => p.clientes?.nome || p.nome_devedor || p.conta).join(', ')
+    if (!window.confirm(`Buscar ${lista.length} guia(s) agora?\n\n${nomes}\n\nO robô começa em cerca de 1 minuto (ou quando terminar o que estiver fazendo) e manda o link no WhatsApp: cada guia pede um captcha.`)) return
+    setSolicitando(true)
+    try {
+      await solicitarBusca(lista.map((p) => p.id))
+      show?.('Pedido enviado. O robô avisa no WhatsApp quando precisar do captcha.')
+      await carregar({ silencioso: true })
+    } catch (e) { show?.('Não consegui pedir a busca: ' + e.message) }
+    setSolicitando(false)
+  }
+
+  const cancelarPedido = async (p) => {
+    try { await cancelarBusca(p.id); await carregar({ silencioso: true }) }
+    catch (e) { show?.('Erro: ' + e.message) }
+  }
+
   const abrirGuia = async (g) => {
     try { window.open(await urlDaGuia(g.storage_path), '_blank', 'noopener') }
     catch (e) { show?.('Não consegui abrir a guia: ' + e.message) }
@@ -168,7 +206,13 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
             Solte as guias (PARCMEI ou PGFN) — o parcelamento é cadastrado e atualizado pela própria guia.
           </p>
         </div>
-        <button className="btn btn-ghost btn-sm" onClick={carregar} title="Atualizar"><RefreshCwIcon size={13} /></button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button className="btn btn-accent btn-sm" onClick={() => buscarAgora(pendentes)} disabled={carregando || solicitando || !pendentes.length}
+            title={pendentes.length ? 'O robô busca as guias PGFN que faltam neste mês' : 'Nenhuma guia PGFN pendente neste mês'}>
+            <DownloadIcon size={13} /> Buscar guias agora{pendentes.length ? ` (${pendentes.length})` : ''}
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => carregar()} title="Atualizar"><RefreshCwIcon size={13} /></button>
+        </div>
       </div>
 
       <div className="metrics-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 16 }}>
@@ -318,7 +362,8 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                   )}
                   {p.status !== 'ativo' && <span style={{ fontSize: 10.5, color: 'var(--text3)' }}>{p.status}</span>}
                   {guiaDoMes && <span style={{ fontSize: 10.5, color: 'var(--ok)', display: 'flex', gap: 3, alignItems: 'center' }}><CheckCircleIcon size={11} /> guia do mês</span>}
-                  {statusBusca && <span style={{ fontSize: 10.5, fontWeight: 700, color: statusBusca.color }} title={p.ultima_busca_msg || ''}>{statusBusca.label}</span>}
+                  {p.busca_solicitada_em && <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--info)' }}>Na fila do robô</span>}
+                  {statusBusca && !p.busca_solicitada_em && <span style={{ fontSize: 10.5, fontWeight: 700, color: statusBusca.color }} title={p.ultima_busca_msg || ''}>{statusBusca.label}</span>}
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 3 }}>
                   {p.conta ? `Conta ${p.conta}` : p.numero_processo || ''}
@@ -337,6 +382,16 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                   </div>
                 )}
               </div>
+              {podeBuscar(p) && !buscaEmAndamento(p) && (
+                <button className="btn btn-ghost btn-sm" disabled={solicitando} onClick={() => buscarAgora([p])} title="O robô busca a guia deste parcelamento agora">
+                  <DownloadIcon size={13} /> Buscar guia
+                </button>
+              )}
+              {p.busca_solicitada_em && (
+                <button className="btn btn-ghost btn-sm" onClick={() => cancelarPedido(p)} title="Tirar da fila antes de o robô pegar">
+                  <XIcon size={13} /> Cancelar busca
+                </button>
+              )}
               <button className="btn btn-icon btn-ghost" onClick={() => setAberto(aberto === p.id ? null : p.id)}>
                 {aberto === p.id ? <ChevronUpIcon size={16} /> : <ChevronDownIcon size={16} />}
               </button>
