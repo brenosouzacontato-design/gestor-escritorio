@@ -19,6 +19,7 @@ demonstração do SERPRO (as respostas reais estão em `netlify/functions/lib/se
 ```
 Tela (src/pages/integra/IntegraContadorPage.jsx)
   → netlify/functions/integra-contador.js   (login do escritório)
+      → lib/serpro/emissao.js                certificado, chamada registrada, PDF + integra_guias
       → lib/serpro/integraContador.js        autenticação + chamada
       → lib/serpro/servicos.js               monta os dados e lê as respostas
   → PDF no bucket "documentos" (integra/<id>.pdf) + linha em integra_guias
@@ -36,6 +37,23 @@ do escritório** para os serviços usados (ver "Serviços × Procurações" na d
 
 Cada requisição é cobrada pelo SERPRO e fica registrada em `integra_chamadas`. A tela mostra quantas
 requisições foram feitas no mês.
+
+## Pelo WhatsApp (grupo ANALISTA JR)
+
+No assistente do grupo ANALISTA JR (mande *oi*), as opções **7 · Recalcular DAS do Simples** e
+**8 · Recalcular DARF** fazem o mesmo que as abas da tela, passo a passo como a emissão de NFS-e:
+
+```
+7 DAS  → empresa (Simples, com CNPJ) → competência → data do pagamento → prévia
+8 DARF → empresa (com CNPJ) → código da receita → período (08/2026 · 3T/2026 · 2025) → principal
+         → vencimento original → data do pagamento → prévia
+prévia: 1 = gerar · 2 = gerar e mandar para Documentos do cliente
+```
+
+Na prévia, a guia é gerada por `integra-whatsapp-background.js` (mesma biblioteca da tela,
+`lib/serpro/emissao.js`): fica no Histórico da tela e o PDF volta no grupo com principal, multa,
+juros, total e data limite. Passos em `netlify/functions/lib/assistenteGuias.js`
+(testes: `npm run test:whatsapp`).
 
 ## Colocar no ar
 

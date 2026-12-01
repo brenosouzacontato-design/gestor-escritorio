@@ -6,6 +6,7 @@
 //   oi → 1 Emitir NFS-e      → empresa → tomador/modelo → valor → data → prévia (responde "sim")
 //        2 Agendar NFS-e     → empresa → modelo recorrente → valor → dia e hora → prévia ("sim")
 //        3 Tarefa  4 Lembrete  5 Reunião  6 Obrigação → descreve em uma mensagem → gravado no gestor
+//        7 Recalcular DAS    8 Recalcular DARF → passos em lib/assistenteGuias.js (Integra Contador)
 //
 // Cada pessoa do grupo tem a sua conversa (tabela whatsapp_conversas). "voltar" volta ao menu,
 // "sair" encerra; parada há mais de VALIDADE_MIN minutos, recomeça do menu.
@@ -14,6 +15,7 @@
 
 const { parseValor } = require('./nfse/importador')
 const nfseWpp = require('./nfseWhatsapp')
+const guias = require('./assistenteGuias')
 
 const VALIDADE_MIN = 30
 
@@ -24,6 +26,8 @@ const OPCOES = [
   { n: 4, fluxo: 'lembrete', rotulo: '🔔 Criar lembrete' },
   { n: 5, fluxo: 'reuniao', rotulo: '🤝 Marcar reunião' },
   { n: 6, fluxo: 'obrigacao', rotulo: '📌 Criar obrigação' },
+  { n: 7, fluxo: 'das', rotulo: '🧮 Recalcular DAS do Simples' },
+  { n: 8, fluxo: 'darf', rotulo: '🧮 Recalcular DARF' },
 ]
 
 const PEDIDO_TEXTO = {
@@ -102,11 +106,13 @@ const valorSugerido = (item) => {
 
 // Um passo da conversa.
 //   estado: null (sem conversa) ou { etapa, fluxo, empresa_id, ref: { tipo, id }, valor }
-//   ctx: { empresas, cadastros, hoje: 'AAAA-MM-DD', hora: 'HH:mm' }  (empresas/cadastros: carregarCadastrosNfse)
+//   ctx: { empresas, cadastros, clientes, hoje: 'AAAA-MM-DD', hora: 'HH:mm' }  (empresas/cadastros: carregarCadastrosNfse;
+//        clientes: [{ id, nome, cnpj, regime }] para os recálculos de guia)
 // Devolve { estado (null = encerrou), mensagens: [texto], acao? }
 //   acao: { tipo: 'nfse', r }            → r como o de nfseWhatsapp.interpretarPedido (vai para a prévia)
 //         { tipo: 'agendar', r, q }      → q como o de nfseWhatsapp.extrairQuando
 //         { tipo: 'comando', categoria, texto }  → como "tarefa: texto" no grupo do escritório
+//         { tipo: 'guia', pedido }        → recálculo de DAS/DARF (lib/assistenteGuias.js)
 function passo(estado, texto, ctx) {
   const t = String(texto || '').trim()
   if (ehSair(t)) return { estado: null, mensagens: ['👋 Até mais! Quando precisar, é só mandar *oi*.'] }
@@ -120,11 +126,17 @@ function passo(estado, texto, ctx) {
   }
   const perdeu = () => ({ estado: { etapa: 'menu' }, mensagens: [`⚠️ Não achei mais esse cadastro. Vamos de novo.\n\n${menu()}`] })
 
+  if (String(s.etapa).startsWith('g_')) {
+    const r = guias.passo(s, t, ctx)
+    return r.mensagens.length || r.acao || r.estado === null ? r : { estado: { etapa: 'menu' }, mensagens: [menu()] }
+  }
+
   switch (s.etapa) {
     case 'menu': {
       const i = escolher(t, OPCOES.map((o) => o.rotulo))
       if (i < 0) return { estado: s, mensagens: [`Não entendi. Responda com o número da opção.\n\n${menu()}`] }
       const fluxo = OPCOES[i].fluxo
+      if (guias.FLUXOS[fluxo]) return guias.iniciar(fluxo, ctx)
       if (PEDIDO_TEXTO[fluxo]) return { estado: { etapa: 'texto', fluxo }, mensagens: [`${PEDIDO_TEXTO[fluxo]}${RODAPE.replace('Responda com o número. ', '')}`] }
       const emps = empresasDo(fluxo, ctx.empresas, ctx.cadastros)
       if (!emps.length) {
@@ -228,4 +240,19 @@ function passo(estado, texto, ctx) {
   }
 }
 
-module.exports = { passo, menu, escolher, ehInicio, ehSair, tomadoresDe, empresasDo, OPCOES, VALIDADE_MIN }
+// O que o webhook precisa carregar para o próximo passo: 'nfse' (carregarCadastrosNfse),
+// 'clientes' (empresas com CNPJ, para os recálculos de guia) ou null.
+function precisa(estado, texto) {
+  const t = String(texto || '').trim()
+  if (!estado || ehSair(t) || ehInicio(t) || ehVoltar(t) || estado.etapa === 'texto') return null
+  let fluxo = estado.fluxo
+  if (estado.etapa === 'menu') {
+    const i = escolher(t, OPCOES.map((o) => o.rotulo))
+    if (i < 0) return null
+    fluxo = OPCOES[i].fluxo
+  }
+  if (guias.FLUXOS[fluxo]) return 'clientes'
+  return fluxo === 'nfse' || fluxo === 'agendar' ? 'nfse' : null
+}
+
+module.exports = { passo, precisa, menu, escolher, ehInicio, ehSair, tomadoresDe, empresasDo, OPCOES, VALIDADE_MIN }

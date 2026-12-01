@@ -801,21 +801,45 @@ async function processarAssistente(body, mensagem, remoteJid) {
       const pedido = confirmacao ? await pedidoNfsePendente(decisao.idCitado(body?.data?.message), remoteJid) : null
       if (pedido) return await processarConfirmacaoNfse(pedido, confirmacao, remoteJid)
     }
-    // sem conversa, qualquer mensagem abre o menu; as empresas só são lidas a partir da escolha no menu
-    const precisaCadastros = !!estado && estado.etapa !== 'texto'
-    const { empresas, cadastros } = precisaCadastros ? await carregarCadastrosNfse() : { empresas: [], cadastros: {} }
-    const r = assistente.passo(estado, mensagem, { empresas, cadastros, hoje: hojeSP(), hora: horaSP() })
+    // sem conversa, qualquer mensagem abre o menu; os cadastros só são lidos quando o passo precisa deles
+    const precisa = assistente.precisa(estado, mensagem)
+    const { empresas, cadastros } = precisa === 'nfse' ? await carregarCadastrosNfse() : { empresas: [], cadastros: {} }
+    const clientes = precisa === 'clientes' ? await carregarClientesGuias() : []
+    const r = assistente.passo(estado, mensagem, { empresas, cadastros, clientes, hoje: hojeSP(), hora: horaSP() })
     await guardarConversa(remoteJid, quem, r.estado)
     for (const texto of r.mensagens) await enviarMensagem(remoteJid, texto)
     const a = r.acao
     if (!a) return { statusCode: 200, body: `Assistant step: ${r.estado ? r.estado.etapa : 'fim'}` }
     if (a.tipo === 'nfse') return await prepararPedidoNfse(a.r, mensagem, body, remoteJid)
     if (a.tipo === 'agendar') return await prepararAgendamentoNfse(a.r, a.q, mensagem, body, remoteJid)
+    if (a.tipo === 'guia') return await gerarGuiaIntegra(a.pedido, body, remoteJid)
     return await processarComando({ categoria: a.categoria, texto: a.texto }, `${ROTULO[a.categoria]}: ${a.texto}`, remoteJid)
   } catch (e) {
     console.error('Assistente ANALISTA JR:', e.message)
     await guardarConversa(remoteJid, quem, null).catch(() => {})
     await enviarMensagem(remoteJid, `❌ Não consegui seguir: ${e.message}\nMande *oi* para recomeçar.`)
+    return { statusCode: 200, body: JSON.stringify({ success: false, error: e.message }) }
+  }
+}
+
+// Empresas para o recálculo de guias (Integra Contador): ativas e com CNPJ
+async function carregarClientesGuias() {
+  const { data, error } = await supabase.from('clientes').select('id, nome, cnpj, regime, ativo').eq('ativo', true)
+  if (error) throw new Error(error.message)
+  return (data || []).filter((c) => String(c.cnpj || '').replace(/\D/g, '').length === 14)
+}
+
+// Recálculo de DAS/DARF confirmado no assistente: o SERPRO pode demorar, então quem gera e manda o PDF
+// no grupo é integra-whatsapp-background.js (lib/serpro/emissao.js, o mesmo da tela Integra Contador).
+async function gerarGuiaIntegra(pedido, body, remoteJid) {
+  const remetente = body?.data?.pushName || participante(body) || null
+  try {
+    await dispararBackground('integra-whatsapp-background', { pedido, remoteJid, remetente })
+    await enviarMensagem(remoteJid, `⏳ *Gerando ${pedido.tipo === 'das' ? 'o DAS' : 'o DARF'} no SERPRO…*\n🏢 ${pedido.empresa_nome}\nMando o PDF aqui em instantes.`)
+    return { statusCode: 200, body: JSON.stringify({ success: true, guia: pedido.tipo }) }
+  } catch (e) {
+    console.error('Recálculo de guia:', e.message)
+    await enviarMensagem(remoteJid, `❌ Não consegui começar o recálculo: ${e.message}\nMande *oi* para tentar de novo.`)
     return { statusCode: 200, body: JSON.stringify({ success: false, error: e.message }) }
   }
 }
@@ -1173,7 +1197,7 @@ exports.handler = async (event) => {
   // Grupo "Pagamentos" — todo arquivo é comprovante de pagamento: vai pra
   // fila de baixa (tela Pagamentos do gestor). Texto sem arquivo é ignorado.
   // Grupo "ANALISTA JR" — assistente guiado: "oi" abre o menu e o robô conduz
-  // passo a passo (NFS-e, agendar NFS-e, tarefa, lembrete, reunião, obrigação).
+  // passo a passo (NFS-e, agendar NFS-e, tarefa, lembrete, reunião, obrigação, recálculo de DAS/DARF).
   if (ANALISTA_GRUPO_ID && remoteJid === ANALISTA_GRUPO_ID) {
     if (midia) {
       await enviarMensagem(remoteJid, '📎 Arquivos vão no grupo *Documentos* (lá eu leio e mostro o que dá para fazer). Aqui é só conversa: mande *oi*.')
