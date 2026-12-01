@@ -80,6 +80,7 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
     gabarito, empresa: dadosEmpresa, ambiente: empresa.ambiente, serie, nDps,
     cpfTomador: nota.cpf, nomeTomador: nota.nome, descricao: nota.descricao, valor: String(nota.valor),
     dataAtendimento: nota.data, competencia: nota.competencia || null, enderecoTomador,
+    substituicao: nota.subst_chave ? { chave: nota.subst_chave, codigo: '99', motivo: nota.subst_motivo } : null,
   })
   const endereco = (nota) => resolverEnderecoTomador({ endereco: nota.endereco, cep: nota.cep, documento: nota.cpf }, buscasEndereco)
 
@@ -130,7 +131,19 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
     }
     await repo.mudarEstado(nota.id, nota.estado, 'autorizada', detalhe,
       { chave_acesso: chave, numero_nfse: numero, xml_retorno: xml, mensagem_sefin: detalhe || null }, usuario)
+    if (nota.substitui_nota_id) await marcarSubstituida(nota, numero, chave)
     return { estado: 'autorizada', mensagem: detalhe, chave_acesso: chave, numero_nfse: numero }
+  }
+
+  // A substituta foi autorizada: a original sai de cena (painel, totais, trava). Se a original já não
+  // estiver autorizada (ex.: marcada cancelada), só fica o registro na substituta.
+  async function marcarSubstituida(nota, numero, chave) {
+    const original = await repo.obterNota(nota.substitui_nota_id)
+    if (!original || original.estado !== 'autorizada') return
+    const msg = `Substituída pela NFS-e nº ${numero || '?'} (chave ${chave})`
+    try {
+      await repo.mudarEstado(original.id, 'autorizada', 'substituida', msg, { mensagem_sefin: msg }, usuario)
+    } catch (e) { console.warn('nfse: não marcou a nota substituída:', e.message) }
   }
 
   // Para notas enviada/indeterminada. Devolve resultado se a situação ficou definida; null se pode reenviar.
@@ -173,6 +186,7 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
     if (nota.estado === 'importada') throw new EmissaoBloqueada('Nota não está pronta para emissão')
 
     if (nota.estado === 'cancelada') throw new EmissaoBloqueada('Nota cancelada no portal: não pode ser reenviada')
+    if (nota.estado === 'substituida') throw new EmissaoBloqueada('Nota já substituída por outra')
 
     if (nota.estado === 'validada' || nota.estado === 'numero_reservado') {
       if (nota.estado === 'validada') await travarDuplicidade(nota, opcoes.confirmarRepetida === true)

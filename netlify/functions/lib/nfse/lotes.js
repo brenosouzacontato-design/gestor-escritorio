@@ -51,11 +51,12 @@ async function revalidarLote(repo, loteId, empresa, hoje = hojeBrasilia(), usuar
   for (const o of outras) {
     const chave = chaveDuplicidade(o.cpf, o.data, o.valor)
     if (!chave) continue
-    if (EM_EMISSAO_OU_EMITIDA.includes(o.estado)) { if (!emitidas.has(chave)) emitidas.set(chave, o) } else if (o.estado !== 'rejeitada' && !emOutrosLotes.has(chave)) emOutrosLotes.set(chave, o.lote_id)
+    if (EM_EMISSAO_OU_EMITIDA.includes(o.estado)) emitidas.set(chave, [...(emitidas.get(chave) || []), o])
+    else if (o.estado !== 'rejeitada' && !emOutrosLotes.has(chave)) emOutrosLotes.set(chave, o.lote_id)
   }
   for (const n of notas) {
     const chave = chaveDuplicidade(n.cpf, n.data, n.valor)
-    if (chave && EM_EMISSAO_OU_EMITIDA.includes(n.estado) && !emitidas.has(chave)) emitidas.set(chave, n)
+    if (chave && EM_EMISSAO_OU_EMITIDA.includes(n.estado)) emitidas.set(chave, [...(emitidas.get(chave) || []), n])
   }
 
   const nacionais = await nacionaisForaDoGestor(repo, empresa, [...outras, ...notas])
@@ -67,8 +68,9 @@ async function revalidarLote(repo, loteId, empresa, hoje = hojeBrasilia(), usuar
     const avisos = (n.avisos || []).filter((a) => !a.startsWith(AVISO_OUTRO_LOTE) && !a.startsWith(PREFIXO_PARECIDA))
     const chave = chaveDuplicidade(n.cpf, n.data, n.valor)
     if (chave) {
-      if (emitidas.has(chave)) {
-        const e = emitidas.get(chave)
+      // a nota que esta substitui não conta (é a mesma nota, corrigida)
+      const e = (emitidas.get(chave) || []).find((o) => o.id !== n.id && o.id !== n.substitui_nota_id)
+      if (e) {
         v.erros.push(`${PREFIXO_JA_EMITIDA} ${e.numero_nfse ? `NFS-e nº ${e.numero_nfse}` : 'nota em emissão'} do mesmo CPF, data e valor. Remova do lote.`)
       } else if (vistas.has(chave)) {
         v.erros.push(`Duplicada: mesmo CPF, data e valor de outra nota deste lote (${vistas.get(chave)})`)
@@ -247,13 +249,41 @@ async function copiarNota(repo, empresa, id, hoje = hojeBrasilia()) {
   return nova.id
 }
 
+// Substituição de NFS-e autorizada (ex.: descrição errada): cria no mesmo lote a nota substituta, editável,
+// com a chave da original. Ela é emitida como qualquer outra; a DPS leva o grupo <subst> e, autorizada,
+// a original passa a "substituida". Uma substituta por nota (enquanto a anterior não foi rejeitada).
+const MOTIVO_SUBST_PADRAO = 'Correção da descrição do serviço a pedido do tomador.'
+
+async function substituirNota(repo, empresa, id, { campos = {}, motivo = '' } = {}, hoje = hojeBrasilia()) {
+  const nota = await repo.obterNota(id)
+  if (!nota) throw new Error('Nota não encontrada')
+  if (nota.estado !== 'autorizada' || !nota.chave_acesso) throw new NotaNaoEditavel('Só nota autorizada (com chave de acesso) pode ser substituída')
+  const doLote = await repo.listarNotasLote(nota.lote_id)
+  const aberta = doLote.find((n) => n.substitui_nota_id === nota.id && !['rejeitada', 'cancelada'].includes(n.estado))
+  if (aberta) throw new NotaNaoEditavel(`Esta nota já tem uma substituta${aberta.numero_nfse ? ` (NFS-e nº ${aberta.numero_nfse})` : ' no lote'}`)
+  const xMotivo = String(motivo || '').replace(/\s+/g, ' ').trim() || MOTIVO_SUBST_PADRAO
+  if (xMotivo.length < 15) throw new NotaNaoEditavel('Descreva o motivo da substituição (mínimo de 15 caracteres)')
+  const [nova] = await repo.inserirNotas([{
+    lote_id: nota.lote_id, cliente_id: nota.cliente_id, ambiente: nota.ambiente,
+    avisos: [`Substitui a NFS-e nº ${nota.numero_nfse || '?'}`],
+    nome: nota.nome, cpf: nota.cpf, endereco: nota.endereco, cep: nota.cep, data: nota.data, valor: nota.valor,
+    descricao: nota.descricao, autor: nota.autor, data_mensagem: nota.data_mensagem, origem: nota.origem,
+    texto_original: nota.texto_original, competencia: nota.competencia, recorrente_id: nota.recorrente_id,
+    substitui_nota_id: nota.id, subst_chave: nota.chave_acesso, subst_motivo: xMotivo.slice(0, 255),
+  }])
+  const permitidos = Object.fromEntries(Object.entries(campos || {}).filter(([k]) => ['descricao', 'valor', 'nome', 'endereco', 'cep', 'competencia'].includes(k)))
+  if (Object.keys(permitidos).length) await atualizarNota(repo, empresa, nova.id, permitidos, hoje)
+  else await revalidarLote(repo, nota.lote_id, empresa, hoje)
+  return nova.id
+}
+
 // Totais do lote: notas rejeitadas e refeitas em cópia não contam duas vezes.
 function totais(notas) {
   let servico = 0n
   let emitido = 0n
   const cent = (v) => BigInt(Math.round(Number(v) * 100))
   for (const n of notas) {
-    if (n.copiada_para || n.estado === 'cancelada' || n.valor === null || n.valor === undefined) continue
+    if (n.copiada_para || n.estado === 'cancelada' || n.estado === 'substituida' || n.valor === null || n.valor === undefined) continue
     if ((n.erros || []).some((e) => e.startsWith(PREFIXO_JA_EMITIDA))) continue // emitida antes, em outra nota
     servico += cent(n.valor)
     if (n.estado === 'autorizada') emitido += cent(n.valor)
@@ -263,6 +293,6 @@ function totais(notas) {
 }
 
 module.exports = {
-  NotaNaoEditavel, criarLote, aplicarDataEmissao, revalidarLote, atualizarNota, definirCompetencia, excluirNota, copiarNota,
+  NotaNaoEditavel, criarLote, aplicarDataEmissao, revalidarLote, atualizarNota, definirCompetencia, excluirNota, copiarNota, substituirNota,
   parseCompetencia, totais, confirmarComplementar, liberarDuplicidade, marcarCiente, travaAnterior,
 }

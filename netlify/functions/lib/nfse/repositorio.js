@@ -10,6 +10,7 @@
 
 // importada → validada → numero_reservado → enviada → autorizada | rejeitada | indeterminada
 // autorizada → cancelada: registro do cancelamento feito no portal nacional (não envia nada)
+// autorizada → substituida: a nota substituta (substitui_nota_id) foi autorizada pela Sefin
 const TRANSICOES = {
   importada: ['validada'],
   validada: ['importada', 'numero_reservado'],
@@ -17,8 +18,9 @@ const TRANSICOES = {
   enviada: ['autorizada', 'rejeitada', 'indeterminada'],
   indeterminada: ['autorizada', 'rejeitada', 'enviada'],
   rejeitada: [],
-  autorizada: ['cancelada'],
+  autorizada: ['cancelada', 'substituida'],
   cancelada: [],
+  substituida: [],
 }
 const EDITAVEIS = ['importada', 'validada'] // depois de reservar número, a nota não muda mais
 const EM_EMISSAO_OU_EMITIDA = ['numero_reservado', 'enviada', 'autorizada', 'indeterminada']

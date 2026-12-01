@@ -203,3 +203,20 @@ Testes: `enderecoTomador.test.cjs` e o fluxo da function em `recorrente.test.cjs
   sozinha (confira a nota antes de emitir de novo).
 - **Banco:** rodar `supabase-schema-nfse-agendamentos.sql` (tabela `nfse_agendamentos`). Sem ela, o botão
   avisa e o resto da tela segue normal. Código: `lib/nfse/agendamentos.js`.
+
+## Substituição de NFS-e (01/12/2026)
+
+Nota autorizada não muda. Para corrigir (ex.: descrição), a Sefin emite uma **NFS-e substituta**, com
+número novo, e a original fica substituída.
+
+- **Tela "Emitir NFS-e"**: na nota emitida, link **substituir**. Pede a descrição nova e o motivo (vai na
+  nota, mínimo de 15 caracteres). A substituta entra no mesmo lote, editável; emitir como as outras.
+- **Function**: `{ acao: 'substituir', nota_id, campos: { descricao, ... }, motivo }` (`lotes.substituirNota`).
+  A substituta guarda `substitui_nota_id`, `subst_chave` (chave da original) e `subst_motivo`.
+- **DPS**: grupo `<subst>` logo antes de `<prest>`: `chSubstda`, `cMotivo` 99 (outros) e `xMotivo`
+  (`dps.aplicarSubstituicao`).
+- **Autorizada a substituta**, a original passa a `substituida`: sai do painel do cliente, dos totais e da
+  trava de duplicidade. A substituta não trava como "Já emitida" contra a original (mesmo CPF/data/valor).
+- **Banco**: rodar `supabase-schema-nfse-substituicao.sql` (colunas novas e o estado `substituida`). Sem ele,
+  o botão avisa e o resto segue igual.
+- Testes: `substituicao.test.cjs`.
