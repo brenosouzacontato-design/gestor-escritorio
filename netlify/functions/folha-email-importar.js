@@ -54,12 +54,17 @@ async function acharCliente(cnpj) {
   return (data || []).find((c) => soDigitos(c.cnpj) === cnpj) || null
 }
 
-async function acharObrigacao(clienteId, competencia, padrao) {
+// Todas as obrigações da competência que casam com a regra (ex.: a guia da
+// DCTFWeb baixa "DCTFWeb" e "INSS Mensal"). Recálculo nunca entra.
+async function acharObrigacoes(clienteId, competencia, padrao) {
   const { data, error } = await supabase.from('obrigacoes')
     .select('id, titulo, tipo, status, competencia')
     .eq('cliente_id', clienteId).eq('competencia', competencia)
   if (error) throw error
-  return (data || []).find((o) => padrao.test(`${o.titulo || ''} ${o.tipo || ''}`)) || null
+  return (data || []).filter((o) => {
+    const t = `${o.titulo || ''} ${o.tipo || ''}`
+    return padrao.test(t) && !/rec[aá]lculo/i.test(t)
+  })
 }
 
 exports.handler = async (event) => {
@@ -96,8 +101,9 @@ exports.handler = async (event) => {
         .eq('cliente_id', cliente.id).eq('nome_arquivo', nome).limit(1)
       if (jaTem && jaTem.length) { resultados.push({ ...r, status: 'ja_importado' }); continue }
 
-      const obrig = competencia ? await acharObrigacao(cliente.id, competencia, regra.obrigacao) : null
-      r.obrigacao = obrig ? `${obrig.titulo || obrig.tipo} ${competencia}` : null
+      const obrigs = competencia ? await acharObrigacoes(cliente.id, competencia, regra.obrigacao) : []
+      const obrig = obrigs[0] || null
+      r.obrigacao = obrigs.length ? `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}` : null
 
       const buf = Buffer.from(String(arq.base64 || ''), 'base64')
       if (!buf.length) { resultados.push({ ...r, status: 'ignorado', motivo: 'arquivo vazio' }); continue }
@@ -127,9 +133,10 @@ exports.handler = async (event) => {
         resultados.push({ ...r, status: 'sem_obrigacao', motivo: `sem obrigação "${regra.rotulo}" em ${competencia} — ficou em Documentos › A revisar` })
         continue
       }
-      if (regra.baixa && obrig.status !== 'concluido') {
+      const abertas = obrigs.filter((o) => o.status !== 'concluido').map((o) => o.id)
+      if (regra.baixa && abertas.length) {
         const { error: errBaixa } = await supabase.from('obrigacoes')
-          .update({ status: 'concluido', updated_at: agora }).eq('id', obrig.id)
+          .update({ status: 'concluido', updated_at: agora }).in('id', abertas)
         if (errBaixa) throw errBaixa
         resultados.push({ ...r, status: 'baixado' })
       } else {
