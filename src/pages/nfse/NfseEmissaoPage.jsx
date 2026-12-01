@@ -32,6 +32,7 @@ const COR_STATUS = {
   enviada: ['var(--warn-dim)', 'var(--warn)'],
   numero_reservado: ['var(--surface3)', 'var(--text2)'],
   cancelada: ['var(--surface3)', 'var(--text3)'],
+  substituida: ['var(--surface3)', 'var(--text3)'],
   ja_emitida: ['var(--surface3)', 'var(--ok)'],
   complementar: ['var(--info-dim)', 'var(--info)'],
 }
@@ -47,7 +48,7 @@ function situacao(n) {
   if (n.erros.some((e) => e.startsWith(COMPLEMENTAR))) return 'complementar'
   return n.status_validacao
 }
-const ROTULO = { pronto: 'pronta', pendente: 'falta dado', invalido: 'com erro', ja_emitida: 'já emitida', complementar: 'decidir', autorizada: 'emitida', rejeitada: 'rejeitada', indeterminada: 'sem resposta', enviada: 'enviando', numero_reservado: 'reservada', cancelada: 'cancelada' }
+const ROTULO = { pronto: 'pronta', pendente: 'falta dado', invalido: 'com erro', ja_emitida: 'já emitida', complementar: 'decidir', autorizada: 'emitida', rejeitada: 'rejeitada', indeterminada: 'sem resposta', enviada: 'enviando', numero_reservado: 'reservada', cancelada: 'cancelada', substituida: 'substituída' }
 
 // Trecho útil da mensagem da validação ("… já tem NFS-e nº 12 de R$ 2.500,00 (…)"), sem a instrução
 const anteriorDe = (n, prefixo) => (n.erros.find((e) => e.startsWith(prefixo)) || '')
@@ -581,6 +582,17 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
     await carregarNotas()
   }
 
+  // Substituição pela Sefin: a nota nova (número novo) sai com a descrição corrigida e a original fica
+  // como substituída. Cria a substituta no lote; ela é emitida como as outras.
+  async function substituir(nota) {
+    const descricao = window.prompt(`Substituir a NFS-e nº ${nota.numero_nfse || '?'} — ${nota.nome || ''}\n\nSai uma NFS-e nova (outro número) e esta fica como substituída. Descrição da nota nova:`, nota.descricao || '')
+    if (descricao === null || !descricao.trim()) return
+    const motivo = window.prompt('Motivo da substituição (vai na nota, mínimo de 15 caracteres):', 'Correção da descrição do serviço a pedido do tomador.')
+    if (motivo === null) return
+    await acao(() => chamarNfse('substituir', { nota_id: nota.id, campos: { descricao: descricao.trim() }, motivo }), 'Substituta criada no lote: confira e emita')
+    await carregarNotas()
+  }
+
   async function mandarWhatsapp(nota) {
     setOcupado(true)
     try { show(`NFS-e nº ${nota.numero_nfse || ''} ${(await enviarNfseWhatsapp(nota.id)).texto}`) } finally { setOcupado(false) }
@@ -841,7 +853,7 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
                   const dif = tipo === 'complementar' ? diferencaDe(n) : null
                   const outrosErros = n.erros.filter((e) => !e.startsWith(JA_EMITIDA) && !e.startsWith(COMPLEMENTAR))
                   return (
-                    <tr key={n.id} style={{ background: fundo, borderBottom: '1px solid var(--border)', verticalAlign: 'top', opacity: n.ciente_em || n.estado === 'cancelada' || n.copiada_para ? 0.6 : 1 }}>
+                    <tr key={n.id} style={{ background: fundo, borderBottom: '1px solid var(--border)', verticalAlign: 'top', opacity: n.ciente_em || n.estado === 'cancelada' || n.estado === 'substituida' || n.copiada_para ? 0.6 : 1 }}>
                       <td style={{ padding: 6 }}><input type="checkbox" style={{ width: 'auto' }} disabled={!EDITAVEL(n)} checked={selecionadas.has(n.id)}
                         onChange={(e) => setSelecionadas((s) => { const x = new Set(s); e.target.checked ? x.add(n.id) : x.delete(n.id); return x })} /></td>
                       <td style={{ padding: '8px 6px' }}><Pill tipo={tipo}>{ROTULO[tipo] || tipo.replace('_', ' ')}</Pill></td>
@@ -866,9 +878,15 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
                           <a href="#" onClick={(e) => { e.preventDefault(); baixarXml(n.id, 'xml_retorno').catch((x) => show(x.message)) }}>XML</a>{' · '}
                           {ambiente === 'producao' && <><a href="#" onClick={(e) => { e.preventDefault(); if (!ocupado) mandarWhatsapp(n) }} title="Manda o PDF e o XML no WhatsApp da empresa">WhatsApp</a>{' · '}</>}
                           <a href="#" style={{ color: 'var(--text3)' }} onClick={(e) => { e.preventDefault(); if (!ocupado) marcarCancelada(n) }}
-                            title="Use depois de cancelar a nota no portal nacional (www.nfse.gov.br)">cancelada no portal?</a>
+                            title="Use depois de cancelar a nota no portal nacional (www.nfse.gov.br)">cancelada no portal?</a>{' · '}
+                          <a href="#" style={{ color: 'var(--text3)' }} onClick={(e) => { e.preventDefault(); if (!ocupado) substituir(n) }}
+                            title="Emite uma NFS-e substituta (número novo) com os dados corrigidos; esta fica como substituída">substituir</a>
                           {n.chave_acesso && <div><a href="#" style={{ ...suave, fontSize: 11 }} title={n.chave_acesso}
                             onClick={(e) => { e.preventDefault(); navigator.clipboard.writeText(n.chave_acesso).then(() => show('Chave de acesso copiada'), () => show(n.chave_acesso)) }}>copiar chave de acesso</a></div>}
+                        </>}
+                        {n.estado === 'substituida' && <>
+                          <div style={{ color: 'var(--text3)', textDecoration: 'line-through' }}>NFS-e nº {n.numero_nfse || '?'}</div>
+                          <div style={suave}>{n.mensagem_sefin || 'Substituída por outra NFS-e'}</div>
                         </>}
                         {n.estado === 'cancelada' && <>
                           <div style={{ color: 'var(--text3)', textDecoration: 'line-through' }}>NFS-e nº {n.numero_nfse || '?'}</div>

@@ -194,7 +194,7 @@ function aplicarIbsCbs(inf, servicoPadrao = {}, grupos = { indDest: true }, env 
 //                             cIndOp?, CST?, cClassTrib?, cNBS? } }
 function montarDps({
   gabarito, empresa, ambiente, serie, nDps, cpfTomador, nomeTomador, descricao, valor,
-  dataAtendimento, competencia = null, agora = new Date(), enderecoTomador = null,
+  dataAtendimento, competencia = null, agora = new Date(), enderecoTomador = null, substituicao = null,
 }) {
   const emissao = dataHoraBrasilia(agora)
   let dCompet = competencia
@@ -217,6 +217,7 @@ function montarDps({
   definir(inf, 'dCompet', dCompet)
   definir(inf, 'cLocEmi', empresa.codigoMunicipio)
   definir(inf, 'prest/CNPJ', empresa.cnpj)
+  aplicarSubstituicao(inf, substituicao)
 
   const toma = filho(inf, 'toma')
   if (!toma) throw new Error('Gabarito sem a tag toma')
@@ -244,6 +245,27 @@ function montarDps({
   return dps
 }
 
+// ---------- Substituição ----------
+// Grupo <subst> (TCSubstituicao) logo antes de <prest>: chave da NFS-e substituída, código do motivo
+// e a descrição. Códigos: 01 desenquadramento do SN, 02 enquadramento no SN, 03 inclusão retroativa
+// de imunidade/isenção, 04 exclusão retroativa, 05 rejeição pelo tomador/intermediário, 99 outros.
+// Com 99, xMotivo (15 a 255 caracteres) é obrigatório.
+const MOTIVOS_SUBSTITUICAO = ['01', '02', '03', '04', '05', '99']
+
+function aplicarSubstituicao(inf, substituicao) {
+  remover(inf, ['subst'])
+  if (!substituicao) return
+  const chave = String(substituicao.chave || '').replace(/\D/g, '')
+  if (chave.length !== 50) throw new Error('Chave de acesso da NFS-e substituída inválida (precisa ter 50 dígitos)')
+  const codigo = String(substituicao.codigo || '99').padStart(2, '0')
+  if (!MOTIVOS_SUBSTITUICAO.includes(codigo)) throw new Error(`Motivo de substituição inválido: ${codigo}`)
+  const motivo = espacos(substituicao.motivo).slice(0, 255)
+  if (codigo === '99' && motivo.length < 15) throw new Error('Descreva o motivo da substituição (mínimo de 15 caracteres)')
+  const subst = novo('subst')
+  subst.children = [novo('chSubstda', chave), novo('cMotivo', codigo), ...(motivo ? [novo('xMotivo', motivo)] : [])]
+  inserirAntes(inf, subst, ['prest'])
+}
+
 // (caminho, valor) de todas as folhas e atributos a partir de infDPS, na ordem do documento.
 function folhas(dps) {
   const saida = []
@@ -259,5 +281,5 @@ function folhas(dps) {
 
 module.exports = {
   NS, VER_APLIC, CAMPOS_VARIAVEIS, CODIGOS_ATIVIDADE_SN, carregarGabarito, idDps, formatarValor, montarDps, folhas,
-  dataHoraBrasilia, usaLeiauteNt009, gruposNt009, aplicarLeiauteNt009, aplicarIbsCbs, FORMATOS_IBSCBS,
+  dataHoraBrasilia, usaLeiauteNt009, aplicarSubstituicao, MOTIVOS_SUBSTITUICAO, gruposNt009, aplicarLeiauteNt009, aplicarIbsCbs, FORMATOS_IBSCBS,
 }

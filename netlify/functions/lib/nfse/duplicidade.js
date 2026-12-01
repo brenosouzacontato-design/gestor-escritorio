@@ -6,6 +6,7 @@
 //   - parecida: mesmo CPF e mesmo valor, com data ou competência no mesmo mês → só emite com
 //               confirmação explícita (pode ser outra sessão legítima do mesmo paciente).
 // Nota cancelada não conta: depois de cancelar no portal, pode emitir de novo.
+// A nota substituta não conflita com a que ela substitui (é a mesma nota, corrigida).
 
 const { EM_EMISSAO_OU_EMITIDA } = require('./repositorio')
 
@@ -32,7 +33,7 @@ function conferirDuplicidade(nota, outras, contexto) {
   const iguais = []
   const parecidas = []
   for (const o of outras) {
-    if (o.id === nota.id || o.cpf !== nota.cpf || !EM_EMISSAO_OU_EMITIDA.includes(o.estado)) continue
+    if (o.id === nota.id || (nota.substitui_nota_id && o.id === nota.substitui_nota_id) || o.cpf !== nota.cpf || !EM_EMISSAO_OU_EMITIDA.includes(o.estado)) continue
     if (centavos(o.valor) !== centavos(nota.valor)) continue
     if (nota.data && o.data === nota.data) { iguais.push(o); continue }
     const deles = mesesDa(o, contexto, true)
@@ -80,9 +81,9 @@ function descreverAnterior(o) {
 function conferirJaEmitida(nota, doGestor, nacionais) {
   if (nota.duplicidade_liberada || !nota.cpf || centavos(nota.valor) === null || ehComplementar(nota.descricao)) return null
   const candidatas = [
-    ...doGestor.filter((o) => o.id !== nota.id && o.cpf === nota.cpf && nota.data && o.data === nota.data
+    ...doGestor.filter((o) => o.id !== nota.id && o.id !== nota.substitui_nota_id && o.cpf === nota.cpf && nota.data && o.data === nota.data
       && EM_EMISSAO_OU_EMITIDA.includes(o.estado)),
-    ...nacionais.filter((x) => soDigitos(x.tomador_doc) === nota.cpf
+    ...nacionais.filter((x) => soDigitos(x.tomador_doc) === nota.cpf && (!nota.subst_chave || x.chave_acesso !== nota.subst_chave)
       && (!nota.data || String(x.emitida_em || '').slice(0, 10) >= nota.data)),
   ]
   if (!candidatas.length) return null

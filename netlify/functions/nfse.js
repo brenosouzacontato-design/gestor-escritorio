@@ -16,6 +16,9 @@
 //   { acao: 'emitir', nota_id, ambiente, confirmar_repetida? } ← ambiente confirmado na tela; se divergir, nada é enviado.
 //        Nota igual a outra já emitida (CPF+data+valor) é bloqueada; parecida (CPF+valor no mesmo mês)
 //        só vai com confirmar_repetida: true.
+//   { acao: 'substituir', nota_id, campos?: { descricao?, valor?, ... }, motivo? }  ← nota autorizada: cria a
+//        substituta (editável) no mesmo lote, com a chave da original; emitir como as outras. A DPS leva <subst>
+//        (cMotivo 99 + motivo) e, autorizada, a original vira "substituida". Requer supabase-schema-nfse-substituicao.sql.
 //   { acao: 'complementar', nota_id }  ← "Complementar?": emite só a diferença (valor e descrição ajustados)
 //   { acao: 'liberar_duplicidade', nota_id, liberar? }  ← "Complementar?"/"Já emitida" conferida: é outro
 //        serviço, emite pelo valor cheio (liberar: false desfaz)
@@ -312,6 +315,19 @@ const acoes = {
     const { nota, empresa } = await empresaDaNota(repo, p.nota_id)
     const nova = await lotes.copiarNota(repo, empresa, nota.id)
     return { lote_id: nota.lote_id, nota_id: nova }
+  },
+
+  async substituir({ repo }, p) {
+    const { nota, empresa } = await empresaDaNota(repo, p.nota_id)
+    try {
+      const nova = await lotes.substituirNota(repo, empresa, nota.id, { campos: p.campos || {}, motivo: p.motivo || '' })
+      return { lote_id: nota.lote_id, nota_id: nova }
+    } catch (e) {
+      if (/substitui_nota_id|subst_chave|subst_motivo|schema cache/i.test(e.message)) {
+        throw new ErroHttp(409, 'O banco ainda não aceita substituição: aplique supabase-schema-nfse-substituicao.sql no Supabase.')
+      }
+      throw e
+    }
   },
 
   async previa({ db, repo, usuario }, p) {
