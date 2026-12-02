@@ -22,8 +22,11 @@ const REGRAS = [
   { re: /dctf|darf|inss/i,                         obrigacao: /dctf|inss/i,              rotulo: 'DCTFWeb / DARF INSS', baixa: true },
   { re: /fgts|gfd|guia_do_fgts/i,                  obrigacao: /fgts/i,                   rotulo: 'FGTS',                baixa: true },
   { re: /esocial|s-?1299|recibo_de_entrega/i,      obrigacao: /e-?social/i,              rotulo: 'eSocial',             baixa: true },
-  { re: /folha_de_pagamento|folha_de_13/i,         obrigacao: /folha|pr[oó]-?labore/i,   rotulo: 'Folha de pagamento',  baixa: true },
-  { re: /recibo_mensal|recibo_de_13|recibo/i,      obrigacao: /folha|pr[oó]-?labore/i,   rotulo: 'Recibos da folha',    baixa: false },
+  // 13º antes da folha: vai para a obrigação do 13º ("1º Parcela 13º Salário"), não para a Folha do mês
+  { re: /folha_de_13/i,                            obrigacao: /13/,                      rotulo: 'Folha do 13º',        baixa: true },
+  { re: /recibo_de_13/i,                           obrigacao: /13/,                      rotulo: 'Recibos do 13º',      baixa: false },
+  { re: /folha_de_pagamento/i,                     obrigacao: /folha|pr[oó]-?labore/i,   rotulo: 'Folha de pagamento',  baixa: true },
+  { re: /recibo_mensal|recibo/i,                   obrigacao: /folha|pr[oó]-?labore/i,   rotulo: 'Recibos da folha',    baixa: false },
   { re: /liquidos_a_pagar/i,                       obrigacao: /folha|pr[oó]-?labore/i,   rotulo: 'Líquidos a pagar',    baixa: false },
 ]
 const IGNORAR = /emprestimos|credito_do_trabalhador|pensao_aliment/i
