@@ -173,7 +173,43 @@ function semReenvios(mensagens) {
   return [...porChave.values()].sort((a, b) => a.data - b.data)
 }
 
+// Resumo da busca para o WhatsApp (Analista Jr), nos mesmos grupos da tela do
+// Fechamento. itens: os de lib/guiasEmail.rodada.
+const GRUPOS_RESUMO = [
+  ['baixado', '✅ *Baixa dada*'],
+  ['anexado_sem_baixa', '📎 *Só anexado*'],
+  ['simples_ok', '🧾 *Simples já entregue*'],
+  ['ja_importado', '♻️ *Já estava importado*'],
+  ['atencao', '⚠️ *Precisa de atenção*'],
+]
+const ATENCAO = new Set(['sem_cliente', 'sem_obrigacao', 'erro', 'atencao'])
+const arquivoCurto = (nome) => String(nome || '')
+  .replace(/\.pdf$/i, '').replace(/_\d{2}-\d{4}.*$/, '').replace(/_-_/g, ' ').replace(/_/g, ' ').trim()
+
+function resumoWhatsapp(itens) {
+  const lidos = (itens || []).length
+  const linhas = (itens || []).flatMap((i) => i.resultados || []).filter((r) => r.status !== 'ignorado')
+  if (!linhas.length) return '📭 *Guias do e-mail (OneFlow)*\nNenhum e-mail novo do OneFlow para importar.'
+  const partes = [`📥 *Guias do e-mail (OneFlow)*\n${lidos} e-mail${lidos !== 1 ? 's' : ''} lido${lidos !== 1 ? 's' : ''}`]
+  for (const [grupo, titulo] of GRUPOS_RESUMO) {
+    const doGrupo = linhas.filter((r) => (grupo === 'atencao' ? ATENCAO.has(r.status) : r.status === grupo))
+    if (!doGrupo.length) continue
+    const porEmpresa = new Map()
+    for (const r of doGrupo) {
+      const k = r.cliente || '(empresa não identificada)'
+      if (!porEmpresa.has(k)) porEmpresa.set(k, [])
+      const desc = r.obrigacao || arquivoCurto(r.arquivo)
+      porEmpresa.get(k).push(grupo === 'atencao' && r.motivo ? `${desc}: ${r.motivo}` : desc)
+    }
+    const corpo = [...porEmpresa.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([emp, descs]) => `• ${emp} — ${[...new Set(descs.filter(Boolean))].join('; ')}`).join('\n')
+    partes.push(`${titulo} (${doGrupo.length})\n${corpo}`)
+  }
+  return partes.join('\n\n')
+}
+
 module.exports = {
+  resumoWhatsapp,
   REGRAS,
   semReenvios,
   IGNORAR,

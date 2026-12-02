@@ -7,6 +7,7 @@
 //        2 Agendar NFS-e     → empresa → modelo recorrente → valor → dia e hora → prévia ("sim")
 //        3 Tarefa  4 Lembrete  5 Reunião  6 Obrigação → descreve em uma mensagem → gravado no gestor
 //        7 Recalcular DAS    8 Recalcular DARF → passos em lib/assistenteGuias.js (Integra Contador)
+//        9 Guias do e-mail (OneFlow) → lê o Gmail e importa as guias, como o botão do Fechamento
 //
 // Cada pessoa do grupo tem a sua conversa (tabela whatsapp_conversas). "voltar" volta ao menu,
 // "sair" encerra; parada há mais de VALIDADE_MIN minutos, recomeça do menu.
@@ -28,6 +29,7 @@ const OPCOES = [
   { n: 6, fluxo: 'obrigacao', rotulo: '📌 Criar obrigação' },
   { n: 7, fluxo: 'das', rotulo: '🧮 Recalcular DAS do Simples' },
   { n: 8, fluxo: 'darf', rotulo: '🧮 Recalcular DARF' },
+  { n: 9, fluxo: 'guias_email', rotulo: '📥 Buscar guias do e-mail (OneFlow)' },
 ]
 
 const PEDIDO_TEXTO = {
@@ -113,6 +115,7 @@ const valorSugerido = (item) => {
 //         { tipo: 'agendar', r, q }      → q como o de nfseWhatsapp.extrairQuando
 //         { tipo: 'comando', categoria, texto }  → como "tarefa: texto" no grupo do escritório
 //         { tipo: 'guia', pedido }        → recálculo de DAS/DARF (lib/assistenteGuias.js)
+//         { tipo: 'guias_email' }         → busca das guias do OneFlow no Gmail (guias-email-whatsapp-background.js)
 function passo(estado, texto, ctx) {
   const t = String(texto || '').trim()
   if (ehSair(t)) return { estado: null, mensagens: ['👋 Até mais! Quando precisar, é só mandar *oi*.'] }
@@ -137,6 +140,9 @@ function passo(estado, texto, ctx) {
       if (i < 0) return { estado: s, mensagens: [`Não entendi. Responda com o número da opção.\n\n${menu()}`] }
       const fluxo = OPCOES[i].fluxo
       if (guias.FLUXOS[fluxo]) return guias.iniciar(fluxo, ctx)
+      if (fluxo === 'guias_email') {
+        return { estado: null, acao: { tipo: 'guias_email' }, mensagens: ['📥 *Buscando as guias do OneFlow no Gmail…*\nImporto os PDFs, dou baixa nas obrigações e mando o resumo aqui. Pode levar alguns minutos.'] }
+      }
       if (PEDIDO_TEXTO[fluxo]) return { estado: { etapa: 'texto', fluxo }, mensagens: [`${PEDIDO_TEXTO[fluxo]}${RODAPE.replace('Responda com o número. ', '')}`] }
       const emps = empresasDo(fluxo, ctx.empresas, ctx.cadastros)
       if (!emps.length) {

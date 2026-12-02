@@ -127,7 +127,7 @@ test('voltar, sair e resposta que não está na lista', () => {
   const sair = conversar('oi', '1', '3', 'sair')
   assert.equal(sair.estado, null)
   assert.match(sair.mensagens[0], /Até mais/)
-  const errado = conversar('oi', '9')
+  const errado = conversar('oi', '10')
   assert.equal(errado.estado.etapa, 'menu')
   assert.match(errado.mensagens[0], /Não entendi/)
   assert.equal(conversar('oi', '1', '7').estado.etapa, 'empresa')
@@ -135,4 +135,13 @@ test('voltar, sair e resposta que não está na lista', () => {
   assert.equal(a.escolher('a', ['Ana', 'Bia']), -1)
   assert.equal(a.escolher('2', ['Ana', 'Bia']), 1)
   assert.equal(a.escolher('bia', ['Ana', 'Bia']), 1)
+})
+
+test('opção 9: guias do e-mail do OneFlow encerra a conversa e pede a busca', () => {
+  const r = a.passo({ etapa: 'menu' }, '9', { empresas: [], cadastros: {}, clientes: [], hoje: '2026-12-02', hora: '10:00' })
+  assert.equal(r.estado, null)
+  assert.deepEqual(r.acao, { tipo: 'guias_email' })
+  assert.match(r.mensagens[0], /Buscando as guias do OneFlow/)
+  assert.equal(a.precisa({ etapa: 'menu' }, '9'), null)
+  assert.match(a.menu(), /\*9\* · 📥 Buscar guias do e-mail/)
 })

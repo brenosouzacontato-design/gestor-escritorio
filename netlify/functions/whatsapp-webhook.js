@@ -813,6 +813,7 @@ async function processarAssistente(body, mensagem, remoteJid) {
     if (a.tipo === 'nfse') return await prepararPedidoNfse(a.r, mensagem, body, remoteJid)
     if (a.tipo === 'agendar') return await prepararAgendamentoNfse(a.r, a.q, mensagem, body, remoteJid)
     if (a.tipo === 'guia') return await gerarGuiaIntegra(a.pedido, body, remoteJid)
+    if (a.tipo === 'guias_email') return await buscarGuiasEmail(remoteJid)
     return await processarComando({ categoria: a.categoria, texto: a.texto }, `${ROTULO[a.categoria]}: ${a.texto}`, remoteJid)
   } catch (e) {
     console.error('Assistente ANALISTA JR:', e.message)
@@ -840,6 +841,20 @@ async function gerarGuiaIntegra(pedido, body, remoteJid) {
   } catch (e) {
     console.error('Recálculo de guia:', e.message)
     await enviarMensagem(remoteJid, `❌ Não consegui começar o recálculo: ${e.message}\nMande *oi* para tentar de novo.`)
+    return { statusCode: 200, body: JSON.stringify({ success: false, error: e.message }) }
+  }
+}
+
+// "Buscar guias do e-mail (OneFlow)" no assistente: a leitura do Gmail pode demorar, então quem
+// importa e manda o resumo no grupo é guias-email-whatsapp-background.js (lib/guiasEmail.js).
+async function buscarGuiasEmail(remoteJid) {
+  try {
+    await dispararBackground('guias-email-whatsapp-background', { remoteJid })
+    return { statusCode: 200, body: JSON.stringify({ success: true, guias_email: true }) }
+  } catch (e) {
+    console.error('Guias do e-mail:', e.message)
+    await enviarMensagem(remoteJid, `❌ Não consegui começar a busca: ${e.message}
+Mande *oi* para tentar de novo.`)
     return { statusCode: 200, body: JSON.stringify({ success: false, error: e.message }) }
   }
 }
@@ -1197,7 +1212,8 @@ exports.handler = async (event) => {
   // Grupo "Pagamentos" — todo arquivo é comprovante de pagamento: vai pra
   // fila de baixa (tela Pagamentos do gestor). Texto sem arquivo é ignorado.
   // Grupo "ANALISTA JR" — assistente guiado: "oi" abre o menu e o robô conduz
-  // passo a passo (NFS-e, agendar NFS-e, tarefa, lembrete, reunião, obrigação, recálculo de DAS/DARF).
+  // passo a passo (NFS-e, agendar NFS-e, tarefa, lembrete, reunião, obrigação, recálculo de DAS/DARF,
+  // guias do e-mail do OneFlow).
   if (ANALISTA_GRUPO_ID && remoteJid === ANALISTA_GRUPO_ID) {
     if (midia) {
       await enviarMensagem(remoteJid, '📎 Arquivos vão no grupo *Documentos* (lá eu leio e mostro o que dá para fazer). Aqui é só conversa: mande *oi*.')
