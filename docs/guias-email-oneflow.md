@@ -54,3 +54,10 @@ Como gerar o `GMAIL_REFRESH_TOKEN`:
    (Deploys › Trigger deploy) pra function enxergar a variável.
 
 Sem a variável, o botão mostra "Gmail não configurado".
+
+## Pelo WhatsApp (Analista Jr)
+
+No grupo **ANALISTA JR**, mande *oi* e escolha **9 · Buscar guias do e-mail (OneFlow)**. O robô
+responde na hora que começou e, quando termina, manda no grupo o resumo por empresa (baixa dada,
+só anexado, Simples já entregue, já importado, precisa de atenção). Quem faz o trabalho é a
+`guias-email-whatsapp-background.js`, com a mesma rodada do botão (`lib/guiasEmail.js`).

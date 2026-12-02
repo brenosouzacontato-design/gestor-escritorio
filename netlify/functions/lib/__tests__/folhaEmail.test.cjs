@@ -60,3 +60,23 @@ test('semReenvios mantém só a mensagem mais recente com os mesmos arquivos', (
   const r = semReenvios([m('1', 1, ['a.pdf', 'b.pdf']), m('2', 2, ['c.pdf']), m('3', 3, ['b.pdf', 'a.pdf'])])
   assert.deepEqual(r.map((x) => x.id), ['2', '3'])
 })
+
+test('resumoWhatsapp: agrupa por status e empresa, sem os ignorados', () => {
+  const txt = f.resumoWhatsapp([
+    { threadId: 'a', resultados: [
+      { arquivo: 'dctf_web_-_guia_de_recolhimento_11-2026_1.pdf', status: 'baixado', cliente: 'Loja X', obrigacao: 'DCTFWeb 11/2026' },
+      { arquivo: 'recibo_mensal_de_11-2026_1.pdf', status: 'anexado_sem_baixa', cliente: 'Loja X' },
+      { arquivo: 'outro.pdf', status: 'ignorado', motivo: 'relatório auxiliar' },
+    ] },
+    { threadId: 'b', resultados: [{ arquivo: 'guia_do_fgts_mensal_11-2026_9.pdf', status: 'sem_cliente', motivo: 'CNPJ 9 não cadastrado no Gestor' }] },
+  ])
+  assert.match(txt, /2 e-mails lidos/)
+  assert.match(txt, /Baixa dada\* \(1\)\n• Loja X — DCTFWeb 11\/2026/)
+  assert.match(txt, /Só anexado\* \(1\)\n• Loja X — recibo mensal de/)
+  assert.match(txt, /Precisa de atenção\* \(1\)\n• \(empresa não identificada\) — guia do fgts mensal: CNPJ 9 não cadastrado/)
+  assert.doesNotMatch(txt, /outro/)
+})
+
+test('resumoWhatsapp: sem nada novo', () => {
+  assert.match(f.resumoWhatsapp([]), /Nenhum e-mail novo/)
+})
