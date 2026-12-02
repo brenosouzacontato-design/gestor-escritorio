@@ -47,7 +47,8 @@ export default function GuiasEmailOneflow() {
       for (let volta = 0; volta < 15; volta++) {
         const r = await chamar(itens.map((i) => i.threadId))
         itens.push(...(r.itens || []))
-        setProgresso(`${itens.length} e-mail${itens.length !== 1 ? 's' : ''}`)
+        const lidos = itens.filter((i) => i.threadId !== 'religados').length
+        setProgresso(`${lidos} e-mail${lidos !== 1 ? 's' : ''}`)
         if (!r.restantes) break
       }
     } catch (e) {

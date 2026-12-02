@@ -55,6 +55,16 @@ async function acharObrigacoes(supabase, clienteId, competencia, padrao) {
   })
 }
 
+// Conclui as obrigações abertas quando o arquivo é guia (regra.baixa).
+async function darBaixa(supabase, r, regra, obrigs) {
+  const abertas = obrigs.filter((o) => o.status !== 'concluido').map((o) => o.id)
+  if (!regra.baixa || !abertas.length) return { ...r, status: 'anexado_sem_baixa' }
+  const { error } = await supabase.from('obrigacoes')
+    .update({ status: 'concluido', updated_at: new Date().toISOString() }).in('id', abertas)
+  if (error) throw error
+  return { ...r, status: 'baixado' }
+}
+
 // arquivos: [{ nome, mime, base64 }] → [{ arquivo, status, cliente, obrigacao, motivo }]
 // status: 'baixado' | 'anexado_sem_baixa' | 'ja_importado' | 'sem_cliente' | 'sem_obrigacao' | 'ignorado' | 'erro'
 async function importarArquivos(supabase, { emailId, arquivos }) {
@@ -72,13 +82,23 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
       if (!cliente) { resultados.push({ ...r, status: 'sem_cliente', motivo: `CNPJ ${cnpj || '?'} não cadastrado no Gestor` }); continue }
       r.cliente = cliente.nome
 
-      const { data: jaTem } = await supabase.from('documentos').select('id')
-        .eq('cliente_id', cliente.id).eq('nome_arquivo', nome).limit(1)
-      if (jaTem && jaTem.length) { resultados.push({ ...r, status: 'ja_importado' }); continue }
-
       const obrigs = competencia ? await acharObrigacoes(supabase, cliente.id, competencia, regra.obrigacao) : []
       const obrig = obrigs[0] || null
       r.obrigacao = obrigs.length ? `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}` : null
+
+      // Já importado: só segue se tinha ficado sem obrigação e agora ela existe
+      // (o PDF chegou antes de a obrigação ser criada) — aí liga e dá a baixa.
+      const { data: jaTem } = await supabase.from('documentos').select('id, status')
+        .eq('cliente_id', cliente.id).eq('nome_arquivo', nome).limit(1)
+      if (jaTem && jaTem.length) {
+        if (!(jaTem[0].status === 'sem_match' && obrig)) { resultados.push({ ...r, status: 'ja_importado' }); continue }
+        const { error: errLiga } = await supabase.from('documentos')
+          .update({ obrigacao_id: obrig.id, status: 'confirmado', confirmado_em: new Date().toISOString() })
+          .eq('id', jaTem[0].id)
+        if (errLiga) throw errLiga
+        resultados.push(await darBaixa(supabase, r, regra, obrigs))
+        continue
+      }
 
       const buf = Buffer.from(String(arq.base64 || ''), 'base64')
       if (!buf.length) { resultados.push({ ...r, status: 'ignorado', motivo: 'arquivo vazio' }); continue }
@@ -108,15 +128,7 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
         resultados.push({ ...r, status: 'sem_obrigacao', motivo: `sem obrigação "${regra.rotulo}" em ${competencia} — ficou em Documentos › A revisar` })
         continue
       }
-      const abertas = obrigs.filter((o) => o.status !== 'concluido').map((o) => o.id)
-      if (regra.baixa && abertas.length) {
-        const { error: errBaixa } = await supabase.from('obrigacoes')
-          .update({ status: 'concluido', updated_at: agora }).in('id', abertas)
-        if (errBaixa) throw errBaixa
-        resultados.push({ ...r, status: 'baixado' })
-      } else {
-        resultados.push({ ...r, status: 'anexado_sem_baixa' })
-      }
+      resultados.push(await darBaixa(supabase, r, regra, obrigs))
     } catch (e) {
       resultados.push({ ...r, status: 'erro', motivo: e.message || String(e) })
     }
@@ -173,6 +185,38 @@ function semReenvios(mensagens) {
   return [...porChave.values()].sort((a, b) => a.data - b.data)
 }
 
+// PDFs do OneFlow que ficaram "sem obrigação" porque chegaram antes de ela ser
+// criada no Gestor: se agora a obrigação existe, liga o documento e dá a baixa.
+// Não depende do Gmail (o e-mail já está marcado e não é lido de novo).
+// → resultados como os de importarArquivos (só os que mudaram)
+async function religarPendentes(supabase) {
+  const { data: docs, error } = await supabase.from('documentos')
+    .select('id, cliente_id, nome_arquivo, clientes(nome)')
+    .eq('status', 'sem_match').ilike('observacao_ia', '%OneFlow%')
+  if (error) throw error
+  const resultados = []
+  for (const d of docs || []) {
+    const nome = String(d.nome_arquivo || '')
+    const r = { arquivo: nome, cliente: d.clientes?.nome || null }
+    try {
+      const regra = REGRAS.find((x) => x.re.test(nome))
+      const { competencia } = lerNome(nome)
+      if (!regra || !competencia) continue
+      const obrigs = await acharObrigacoes(supabase, d.cliente_id, competencia, regra.obrigacao)
+      if (!obrigs.length) continue
+      r.obrigacao = `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}`
+      const { error: errLiga } = await supabase.from('documentos')
+        .update({ obrigacao_id: obrigs[0].id, status: 'confirmado', confirmado_em: new Date().toISOString() })
+        .eq('id', d.id)
+      if (errLiga) throw errLiga
+      resultados.push(await darBaixa(supabase, r, regra, obrigs))
+    } catch (e) {
+      resultados.push({ ...r, status: 'erro', motivo: e.message || String(e) })
+    }
+  }
+  return resultados
+}
+
 // Resumo da busca para o WhatsApp (Analista Jr), nos mesmos grupos da tela do
 // Fechamento. itens: os de lib/guiasEmail.rodada.
 const GRUPOS_RESUMO = [
@@ -187,7 +231,7 @@ const arquivoCurto = (nome) => String(nome || '')
   .replace(/\.pdf$/i, '').replace(/_\d{2}-\d{4}.*$/, '').replace(/_-_/g, ' ').replace(/_/g, ' ').trim()
 
 function resumoWhatsapp(itens) {
-  const lidos = (itens || []).length
+  const lidos = (itens || []).filter((i) => i.threadId !== 'religados').length
   const linhas = (itens || []).flatMap((i) => i.resultados || []).filter((r) => r.status !== 'ignorado')
   if (!linhas.length) return '📭 *Guias do e-mail (OneFlow)*\nNenhum e-mail novo do OneFlow para importar.'
   const partes = [`📥 *Guias do e-mail (OneFlow)*\n${lidos} e-mail${lidos !== 1 ? 's' : ''} lido${lidos !== 1 ? 's' : ''}`]
@@ -210,6 +254,7 @@ function resumoWhatsapp(itens) {
 
 module.exports = {
   resumoWhatsapp,
+  religarPendentes,
   REGRAS,
   semReenvios,
   IGNORAR,
