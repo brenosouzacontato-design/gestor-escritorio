@@ -7,10 +7,12 @@
 // (guias-email-whatsapp-background.js).
 
 const gmail = require('./gmail')
-const { importarArquivos, ehEmailSimples, conferirSimples, semReenvios, IGNORAR } = require('./folhaEmail')
+const { importarArquivos, ehEmailSimples, conferirSimples, semReenvios, religarPendentes, IGNORAR } = require('./folhaEmail')
 
 const MARCADOR = 'Gestor/Importado'
 const BUSCA = `from:noreply@omie.com.br has:attachment -label:"${MARCADOR}" newer_than:45d`
+
+const RELIGADOS = 'religados' // "threadId" do item da passada de religar (vai em `pular` nas rodadas seguintes)
 
 const ehPdf = (a) => /pdf/i.test(a.mime) || /\.pdf$/i.test(a.nome)
 
@@ -49,13 +51,19 @@ async function processarThread(supabase, threadId) {
 async function rodada(supabase, { pular = [], orcamentoMs = 7000 } = {}) {
   const inicio = Date.now()
   const vistas = new Set(pular.map(String))
+  const itens = []
+  // Na primeira rodada, antes do Gmail: PDFs já importados que esperavam a obrigação.
+  if (!vistas.has(RELIGADOS)) {
+    const religados = await religarPendentes(supabase)
+    itens.push({ threadId: RELIGADOS, assunto: 'PDFs que aguardavam a obrigação', marcado: false, resultados: religados })
+  }
   const threads = (await gmail.buscarThreads(BUSCA, 50)).filter((id) => !vistas.has(id))
-  if (!threads.length) return { itens: [], restantes: 0 }
+  if (!threads.length) return { itens, restantes: 0 }
 
   const labelId = await gmail.idMarcador(MARCADOR)
-  const itens = []
+  const comeco = itens.length
   for (const threadId of threads) {
-    if (itens.length && Date.now() - inicio > orcamentoMs) break
+    if (itens.length > comeco && Date.now() - inicio > orcamentoMs) break
     try {
       const t = await processarThread(supabase, threadId)
       if (t.marcar) await gmail.marcarThread(threadId, labelId)
@@ -65,7 +73,7 @@ async function rodada(supabase, { pular = [], orcamentoMs = 7000 } = {}) {
     }
   }
   // Só as que nem foram abertas contam como "restantes" desta rodada.
-  return { itens, restantes: threads.length - itens.length }
+  return { itens, restantes: threads.length - (itens.length - comeco) }
 }
 
 module.exports = { MARCADOR, BUSCA, processarThread, rodada }

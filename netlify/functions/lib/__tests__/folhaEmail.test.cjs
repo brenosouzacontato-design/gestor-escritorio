@@ -80,3 +80,40 @@ test('resumoWhatsapp: agrupa por status e empresa, sem os ignorados', () => {
 test('resumoWhatsapp: sem nada novo', () => {
   assert.match(f.resumoWhatsapp([]), /Nenhum e-mail novo/)
 })
+
+// Supabase de mentira: guarda os filtros e devolve as linhas pedidas por tabela.
+function sbFalso({ documentos, obrigacoes }) {
+  const updates = []
+  const from = (tabela) => {
+    const q = { tabela, filtros: {}, upd: null }
+    const api = {
+      select: () => api,
+      ilike: () => api,
+      eq: (c, v) => { q.filtros[c] = v; return api },
+      in: (c, v) => { q.filtros[c] = v; return api },
+      update: (v) => { q.upd = v; return api },
+      then: (ok, ko) => {
+        if (q.upd) { updates.push({ tabela, ...q }); return Promise.resolve({ error: null }).then(ok, ko) }
+        const linhas = tabela === 'documentos' ? documentos
+          : obrigacoes.filter((o) => o.cliente_id === q.filtros.cliente_id && o.competencia === q.filtros.competencia)
+        return Promise.resolve({ data: linhas, error: null }).then(ok, ko)
+      },
+    }
+    return api
+  }
+  return { from, updates }
+}
+
+test('religarPendentes: PDF que chegou antes da obrigação é ligado e dá baixa', async () => {
+  const sb = sbFalso({
+    documentos: [
+      { id: 'd1', cliente_id: 'c1', nome_arquivo: 'folha_de_pagamento_mensal_11-2026_11-2026_60544208000101.pdf', clientes: { nome: 'ZAP' } },
+      { id: 'd2', cliente_id: 'c2', nome_arquivo: 'folha_de_pagamento_mensal_11-2026_11-2026_1.pdf', clientes: { nome: 'Sem obrigação' } },
+    ],
+    obrigacoes: [{ id: 'o1', cliente_id: 'c1', competencia: '11/2026', titulo: 'Folha', status: 'pendente' }],
+  })
+  const r = await f.religarPendentes(sb)
+  assert.deepEqual(r.map((x) => [x.cliente, x.status, x.obrigacao]), [['ZAP', 'baixado', 'Folha 11/2026']])
+  assert.deepEqual(sb.updates.map((u) => [u.tabela, u.upd.status || u.upd.obrigacao_id]), [['documentos', 'confirmado'], ['obrigacoes', 'concluido']])
+  assert.match(f.resumoWhatsapp([{ threadId: 'religados', resultados: r }]), /0 e-mails lidos[\s\S]*Baixa dada\* \(1\)\n• ZAP — Folha 11\/2026/)
+})
