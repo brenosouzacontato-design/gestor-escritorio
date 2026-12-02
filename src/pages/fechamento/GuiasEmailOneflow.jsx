@@ -31,7 +31,8 @@ async function chamar(pular) {
   return corpo
 }
 
-export default function GuiasEmailOneflow() {
+// onConcluido: chamado depois da busca (a aba da empresa recarrega as guias dela).
+export default function GuiasEmailOneflow({ onConcluido } = {}) {
   const [rodando, setRodando] = useState(false)
   const [progresso, setProgresso] = useState('')
   const [resultado, setResultado] = useState(null) // { itens, erro }
@@ -60,8 +61,11 @@ export default function GuiasEmailOneflow() {
     }
     setResultado({ itens, erro })
     setRodando(false)
+    if (itens.length) onConcluido?.()
   }
 
+  // e-mails lidos (sem o item da passada que religa PDFs à obrigação)
+  const emails = (resultado?.itens || []).filter((i) => i.threadId !== 'religados')
   // achata por arquivo e agrupa por status → empresa
   const linhas = (resultado?.itens || []).flatMap((i) => i.resultados.map((r) => ({ ...r, assunto: i.assunto })))
     .filter((r) => r.status !== 'ignorado')
@@ -90,13 +94,13 @@ export default function GuiasEmailOneflow() {
           {resultado.erro && (
             <div style={{ fontSize:12, color:'var(--red, #d93025)', marginBottom:10 }}>{resultado.erro}</div>
           )}
-          {!resultado.erro && !resultado.itens.length && (
+          {!resultado.erro && !linhas.length && (
             <div style={{ fontSize:12, color:'var(--text2)' }}>Nenhum e-mail novo do OneFlow.</div>
           )}
-          {resultado.itens.length > 0 && (
+          {emails.length > 0 && (
             <div style={{ fontSize:11, color:'var(--text3)', marginBottom:10 }}>
-              {resultado.itens.length} e-mail{resultado.itens.length !== 1 ? 's' : ''} lido{resultado.itens.length !== 1 ? 's' : ''} ·{' '}
-              {resultado.itens.filter((i) => i.marcado).length} marcado{resultado.itens.filter((i) => i.marcado).length !== 1 ? 's' : ''} como importado no Gmail
+              {emails.length} e-mail{emails.length !== 1 ? 's' : ''} lido{emails.length !== 1 ? 's' : ''} ·{' '}
+              {emails.filter((i) => i.marcado).length} marcado{emails.filter((i) => i.marcado).length !== 1 ? 's' : ''} como importado no Gmail
             </div>
           )}
           {GRUPOS.map(([st, rotulo, cor]) => {

@@ -83,6 +83,24 @@ export async function listarGuias(competencia) {
       grupo: d.obrigacoes ? 'obrigacao' : d.parcelamentos ? 'parcelamento' : d.tarefas ? 'tarefa' : 'avulsa',
     }))
     .sort((a, b) => (a.clientes.nome || '').localeCompare(b.clientes.nome || '') || a.titulo.localeCompare(b.titulo))
+    .map((d, _, lista) => {
+      // mais de um arquivo na mesma obrigação (ex.: folha, recibo e líquidos): a linha mostra qual é
+      const chave = (x) => `${x.cliente_id}|${x.obrigacao_id || x.parcelamento_id || x.titulo}`
+      const mesma = lista.filter((x) => chave(x) === chave(d)).length
+      return mesma > 1 ? { ...d, arquivo_rotulo: nomeArquivoLegivel(d.nome_arquivo) } : d
+    })
+}
+
+// "recibo_mensal_de_11-2026_11-2026_60544208000101.pdf" → "Recibo mensal"
+export function nomeArquivoLegivel(nome) {
+  const t = String(nome || '')
+    .replace(/\.[a-z0-9]{2,4}$/i, '')
+    .replace(/[_\s-]*\d{2}[-_/]\d{4}.*$/, '')
+    .replace(/[_\s-]*\d{11,14}$/, '')
+    .replace(/_-_/g, ' – ').replace(/_/g, ' ')
+    .replace(/\s+(de|do|da)$/i, '')
+    .trim()
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : String(nome || '')
 }
 
 // Situação de entrega de uma guia, na ordem em que interessa ao escritório

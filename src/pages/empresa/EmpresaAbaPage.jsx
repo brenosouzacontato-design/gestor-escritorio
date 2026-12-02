@@ -24,6 +24,7 @@ import ContabilPage from '../contabil/ContabilPage'
 import Tarefas from '../Tarefas'
 import { AbaAnexosEmpresa } from '../Empresas'
 import { useAcoesEmpresa, AcoesItem } from './AcoesItemEmpresa'
+import GuiasEmailOneflow from '../fechamento/GuiasEmailOneflow'
 import PainelUploadsEmpresa from './PainelUploadsEmpresa'
 import RelatorioDoDia from './RelatorioDoDia'
 import { listarGuias, situacaoGuia } from '../entregas/entregasApi'
@@ -100,6 +101,7 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
   const [guias, setGuias] = useState(null) // null = carregando
   const [statusManual, setStatusManual] = useState({ entregue: false, aguardando: false })
   const [nfsePend, setNfsePend] = useState(null)
+  const [recarregarGuias, setRecarregarGuias] = useState(0) // depois de buscar as guias do e-mail
   useEffect(() => {
     let ativo = true
     setGuias(null)
@@ -109,7 +111,7 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
     supabase.from('cliente_entrega_competencia').select('*').eq('cliente_id', clienteId).eq('competencia', competencia).maybeSingle()
       .then(({ data }) => ativo && setStatusManual({ entregue: !!data?.entregue, aguardando: !!data?.aguardando_cliente && !data?.entregue }))
     return () => { ativo = false }
-  }, [clienteId, competencia])
+  }, [clienteId, competencia, recarregarGuias])
   useEffect(() => {
     let ativo = true
     listarNfsePendentes(clienteId).then((n) => ativo && setNfsePend(n)).catch(() => ativo && setNfsePend([]))
@@ -190,6 +192,7 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
             <PlusIcon size={14} /> Obrigação
           </button>
           <button type="button" className="btn btn-sm btn-accent" onClick={() => onAddTarefa(clienteId)}><PlusIcon size={14} /> Tarefa</button>
+          <GuiasEmailOneflow onConcluido={() => setRecarregarGuias((n) => n + 1)} />
         </div>
       </div>
 
