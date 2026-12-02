@@ -20,6 +20,7 @@ import ModalLembrete from '../components/ModalLembrete'
 import SugestoesObrigacoes, { regimeSigla } from './assessor/SugestoesObrigacoes'
 import { listarLembretesPorItens } from './andamento/lembretesApi'
 import TrackerFechamento from './fechamento/TrackerFechamento'
+import GuiasEmailOneflow from './fechamento/GuiasEmailOneflow'
 
 // Casamento histórico tipo-texto → departamento, só pra competências
 // anteriores à adoção do modelo novo (departamento_id em obrigacoes, ver
@@ -909,6 +910,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
             style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:'pointer', fontWeight:500 }}>
             <ZapIcon size={12} /> Obrigações em lote
           </button>
+          <GuiasEmailOneflow />
           <label title="Sobe o PDF e identifica a empresa sozinho, sem precisar abrir ela antes"
             style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:enviandoDeclaracaoAuto?'default':'pointer', fontWeight:500, opacity:enviandoDeclaracaoAuto?.6:1 }}>
             <BarChart3Icon size={12} /> {enviandoDeclaracaoAuto ? 'Processando...' : 'Declaração (detectar empresa)'}
