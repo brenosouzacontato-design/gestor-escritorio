@@ -104,3 +104,12 @@ test('leitores de período, código e data', () => {
   assert.equal(g.lerData('31/02/2026', '2026-12-01'), null)
   assert.equal(g.mesAnterior('2026-01-10'), '12/2025')
 })
+
+test('muitas empresas: sempre a lista numerada de todas; o número vale para ela', () => {
+  const muitas = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, nome: `Empresa ${String(i + 1).padStart(2, '0')}`, cnpj: `${String(10000000000000 + i)}`, regime: 'Simples Nacional' }))
+  const c = { ...ctx, clientes: muitas }
+  let r = a.passo(a.passo(null, 'oi', c).estado, '7', c)
+  assert.match(r.mensagens[0], /\*40\* · Empresa 40/)
+  r = a.passo(r.estado, '33', c)
+  assert.equal(r.estado.cliente_id, 'm32')
+})

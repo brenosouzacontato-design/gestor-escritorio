@@ -19,7 +19,6 @@ const FLUXOS = {
   das: { titulo: '🧮 *Recalcular DAS do Simples*' },
   darf: { titulo: '🧮 *Recalcular DARF (Sicalc)*' },
 }
-const MAX_LISTA = 15
 const RODAPE = '\n\n_*voltar* = menu · *sair* = encerrar_'
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[*_~]/g, '').trim()
@@ -93,10 +92,9 @@ function lerCodigo(texto) {
   return m ? `${m[1]}-${m[2] || '01'}` : null
 }
 
+// Sempre a lista numerada de todas as empresas do fluxo (como na emissão de NFS-e)
 function perguntaEmpresa(fluxo, emps) {
-  const cab = `${FLUXOS[fluxo].titulo}\nDe qual empresa?`
-  if (emps.length <= MAX_LISTA) return `${cab}\n\n${lista(emps.map((e) => e.nome))}\n_Responda com o número ou digite parte do nome_${RODAPE}`
-  return `${cab} Digite parte do nome ou do CNPJ.${RODAPE}`
+  return `${FLUXOS[fluxo].titulo}\nDe qual empresa?\n\n${lista(emps.map((e) => e.nome))}\n_Responda com o número (ou digite parte do nome para filtrar)_${RODAPE}`
 }
 
 function perguntaPagamento(s, hoje) {
@@ -144,17 +142,16 @@ function passo(s, t, ctx) {
 
   switch (s.etapa) {
     case 'g_empresa': {
-      // número: da lista mostrada (a busca anterior, ou todas se cabem numa lista)
-      const mostradas = s.busca ? buscar(emps, s.busca) : (emps.length <= MAX_LISTA ? emps : [])
+      // número: da última lista mostrada (a filtrada pela busca, ou a de todas as empresas)
+      const mostradas = s.busca ? buscar(emps, s.busca) : emps
       let escolhida = null
-      if (/^\d{1,2}$/.test(t) && mostradas.length) {
+      if (/^\d{1,3}$/.test(t) && mostradas.length) {
         escolhida = mostradas[Number(t) - 1] || null
         if (!escolhida) return { estado: s, mensagens: [`Número fora da lista. Responda de 1 a ${mostradas.length}.`] }
       } else {
         if (norm(t).length < 2) return { estado: s, mensagens: ['Digite pelo menos 2 letras do nome (ou parte do CNPJ).'] }
         const achadas = buscar(emps, t)
         if (!achadas.length) return { estado: s, mensagens: [`Não achei empresa com "${t.slice(0, 40)}"${s.fluxo === 'das' ? ' no Simples Nacional' : ''}. Tente outra parte do nome.`] }
-        if (achadas.length > MAX_LISTA) return { estado: { ...s, busca: null }, mensagens: [`Achei ${achadas.length} empresas. Digite mais do nome para eu filtrar.`] }
         if (achadas.length > 1) {
           return { estado: { ...s, busca: t }, mensagens: [`Qual delas?\n\n${lista(achadas.map((e) => `${e.nome} _(${cnpjBR(e.cnpj)})_`))}${RODAPE}`] }
         }
