@@ -758,6 +758,12 @@ function LinhaGuia({ g, mostrarEmpresa, marcada, enviando, onMarcar, onEntregar,
         {mostrarEmpresa && <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text2)' }}>{nomeCurto(g.clientes.nome)}</div>}
         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text1)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {g.titulo}
+          {g.arquivo_rotulo && (
+            <span title={g.nome_arquivo}
+              style={{ ...selo, padding: '1px 8px', fontSize: 11, fontWeight: 700, color: 'var(--accent)', background: 'var(--accent-dim, var(--surface2))', border: '1px solid var(--accent)' }}>
+              <PaperclipIcon size={10} /> {g.arquivo_rotulo}
+            </span>
+          )}
           <span style={{ ...selo, padding: '1px 7px', fontSize: 10, color: 'var(--text3)', background: 'var(--surface2)' }}>
             {(() => { const G = grupoDe(g); return <><G.Icone size={10} /> {G.label}</> })()}
           </span>
