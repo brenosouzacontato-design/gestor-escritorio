@@ -117,3 +117,13 @@ test('religarPendentes: PDF que chegou antes da obrigação é ligado e dá baix
   assert.deepEqual(sb.updates.map((u) => [u.tabela, u.upd.status || u.upd.obrigacao_id]), [['documentos', 'confirmado'], ['obrigacoes', 'concluido']])
   assert.match(f.resumoWhatsapp([{ threadId: 'religados', resultados: r }]), /0 e-mails lidos[\s\S]*Baixa dada\* \(1\)\n• ZAP — Folha 11\/2026/)
 })
+
+test('13º vai para a obrigação do 13º, não para a Folha do mês', () => {
+  const regra = (n) => f.REGRAS.find((r) => r.re.test(n))
+  const folha13 = regra('folha_de_13o_salario_-_primeira_parcela_11-2026_11-2026_60544208000101.pdf')
+  assert.equal(folha13.rotulo, 'Folha do 13º')
+  assert.ok(folha13.obrigacao.test('1º Parcela 13º  Salário'))
+  assert.ok(!folha13.obrigacao.test('Folha'))
+  assert.equal(regra('recibo_de_13o_salario_-_primeira_parcela_de_11-2026_1.pdf').baixa, false)
+  assert.equal(regra('folha_de_pagamento_mensal_11-2026_11-2026_1.pdf').rotulo, 'Folha de pagamento')
+})
