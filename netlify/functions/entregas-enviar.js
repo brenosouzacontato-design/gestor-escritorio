@@ -4,7 +4,9 @@
 // `documentos`) pelo WhatsApp do escritório pro cliente e marca como
 // entregue. Uma guia por chamada — a tela manda as selecionadas uma de cada
 // vez, assim nenhuma chamada passa do limite de tempo do Netlify.
-//   POST { documentoId, destino? }  → { ok, destino } | { error }
+//   POST { documentoId, destino?, incluirPrint? }  → { ok, destino, print? } | { error }
+// `incluirPrint`: guia de parcelamento com print da tabela de parcelas (robô,
+// "Todas em aberto") manda o print logo depois do PDF, para o mesmo número.
 // `destino` (opcional) troca o número/grupo só desse envio; sem ele vale
 // clientes.whatsapp_entrega e, se vazio, clientes.telefone. Guia de parcelamento
 // avulso (sem empresa): destino ou parcelamentos.whatsapp_envio.
@@ -26,11 +28,12 @@ exports.handler = async (event) => {
   const negado = await exigirEscritorio(event, 'entregas-enviar', { sempre: true })
   if (negado) return negado
 
-  let documentoId, destinoPedido
+  let documentoId, destinoPedido, incluirPrint
   try {
     const body = JSON.parse(event.body || '{}')
     documentoId = body.documentoId
     destinoPedido = body.destino ? String(body.destino).slice(0, 60) : null
+    incluirPrint = !!body.incluirPrint
   } catch {
     return resposta(400, { error: 'Body inválido.' })
   }
@@ -38,7 +41,7 @@ exports.handler = async (event) => {
 
   try {
     const { data: doc, error } = await supabase.from('documentos')
-      .select('*, clientes(id, nome, telefone, whatsapp_entrega), obrigacoes(titulo, tipo, competencia), parcelamentos(origem, descricao, nome_devedor, whatsapp_envio)')
+      .select('*, clientes(id, nome, telefone, whatsapp_entrega), obrigacoes(titulo, tipo, competencia), parcelamentos(origem, descricao, nome_devedor, whatsapp_envio, conta, ultimo_print_path, ultimo_print_em)')
       .eq('id', documentoId).maybeSingle()
     if (error) throw error
     if (!doc?.storage_path) return resposta(404, { error: 'Guia não encontrada.' })
@@ -72,7 +75,8 @@ exports.handler = async (event) => {
     if (errMarca) throw errMarca
 
     if (!envio.sucesso) return resposta(502, { error: envio.erro })
-    return resposta(200, { ok: true, destino })
+    const print = incluirPrint ? await enviarPrint(doc, destino) : null
+    return resposta(200, { ok: true, destino, print })
   } catch (e) {
     console.error('entregas-enviar:', e.message)
     return resposta(500, { error: e.message })
@@ -98,6 +102,22 @@ function legenda(doc) {
   if (doc.pix_copia_cola) linhas.push(`\nPix copia e cola:\n${doc.pix_copia_cola}`)
   else if (doc.linha_digitavel) linhas.push(`\nCódigo de barras:\n${doc.linha_digitavel}`)
   return linhas.join('\n')
+}
+
+// Print da tabela de parcelas do parcelamento da guia. Devolve { ok } ou { ok: false, erro }.
+async function enviarPrint(doc, destino) {
+  const p = doc.parcelamentos
+  if (!p?.ultimo_print_path) return { ok: false, erro: 'Este parcelamento ainda não tem print (use "Todas em aberto").' }
+  const { data, error } = await supabase.storage.from('documentos').createSignedUrl(p.ultimo_print_path, 60 * 60)
+  if (error) return { ok: false, erro: error.message }
+  const quando = p.ultimo_print_em ? String(p.ultimo_print_em).slice(0, 10).split('-').reverse().join('/') : ''
+  const r = await enviarDocumento(destino, {
+    media: data.signedUrl,
+    fileName: `Parcelas ${p.conta || ''}.png`.trim(),
+    caption: `📋 Resumo das parcelas${p.conta ? ` — parcelamento ${p.conta}` : ''}${quando ? ` (consultado em ${quando})` : ''}`,
+    mimetype: 'image/png',
+  })
+  return r.sucesso ? { ok: true } : { ok: false, erro: r.erro }
 }
 
 function nomeArquivo(doc) {
