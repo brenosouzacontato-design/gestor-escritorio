@@ -43,6 +43,7 @@ import CentralEntregasPage from './pages/entregas/CentralEntregasPage'
 import PedidosNfePage from './pages/pedidonfe/PedidosNfePage'
 import AdmissoesPage from './pages/admissao/AdmissoesPage'
 import EmpresaAbaPage from './pages/empresa/EmpresaAbaPage'
+import GradeObrigacoesPage from './pages/grade/GradeObrigacoesPage'
 
 // Tela inicial pela URL (?tela=hoje, ?tela=documentos…) — é o que o app
 // instalado no tablet usa (start_url e atalhos do gestor.webmanifest).
@@ -213,6 +214,7 @@ export default function App() {
         onOpenCadastro={(id) => navigate('clientes', id)} onAbrirAba={abrirEmpresaEmAba}
         clienteInicialId={clienteAbrirEmpresas} onClienteInicialConsumido={() => setClienteAbrirEmpresas(null)} />
       case 'paineis': return <PaineisPage />
+      case 'grade': return <GradeObrigacoesPage />
       case 'entregas': return <CentralEntregasPage />
       case 'documentos': return <DocumentosPage arquivosIniciais={arquivosCapturados} onArquivosIniciaisConsumidos={() => setArquivosCapturados(null)} />
       case 'hoje': return <HojePage onNavigate={navigate} onAddTarefa={openNewTask}
