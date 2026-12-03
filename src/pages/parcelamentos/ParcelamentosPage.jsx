@@ -215,10 +215,10 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
     if (!envio?.numero?.trim()) { show?.('Informe o número de WhatsApp.'); return }
     setEnvio((e) => ({ ...e, enviando: true }))
     try {
-      const r = await enviarGuia(envio.guiaId, envio.numero.trim())
+      const r = await enviarGuia(envio.guiaId, envio.numero.trim(), { incluirPrint: !!envio.print })
       // avulso: guarda o número para as próximas guias (e para o robô)
       if (!p.cliente_id && envio.numero.trim() !== (p.whatsapp_envio || '')) await atualizarParcelamento(p.id, { whatsapp_envio: envio.numero.trim() })
-      show?.(`Guia enviada no WhatsApp ${r.destino}.`)
+      show?.(`Guia enviada no WhatsApp ${r.destino}${r.print ? (r.print.ok ? ', com o print das parcelas' : ` (print não foi: ${r.print.erro})`) : ''}.`)
       setEnvio(null)
       await carregar()
     } catch (e) {
@@ -503,7 +503,7 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                           {g.pago_em ? `Paga ${fmtData(g.pago_em)}` : vencida ? 'Vencida' : 'Em aberto'}
                         </span>
                         {g.entregue_em && <span title={`Enviada para ${g.entrega_destino || ''}`} style={{ color: 'var(--ok)', fontSize: 10.5 }}>enviada {fmtData(g.entregue_em)}</span>}
-                        <button className="btn btn-icon btn-ghost" title="Enviar no WhatsApp" onClick={() => setEnvio(abertoEnvio ? null : { guiaId: g.id, numero: numeroPadrao(p) })}><SendIcon size={13} /></button>
+                        <button className="btn btn-icon btn-ghost" title="Enviar no WhatsApp" onClick={() => setEnvio(abertoEnvio ? null : { guiaId: g.id, numero: numeroPadrao(p), print: !!p.ultimo_print_path })}><SendIcon size={13} /></button>
                         <button className="btn btn-icon btn-ghost" title="Abrir guia" onClick={() => abrirGuia(g)}><ExternalLinkIcon size={13} /></button>
                       </div>
                       {abertoEnvio && (
@@ -512,6 +512,13 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                           <input autoFocus value={envio.numero} onChange={(e) => setEnvio((x) => ({ ...x, numero: e.target.value }))}
                             onKeyDown={(e) => { if (e.key === 'Enter') enviarNoWhats(p) }}
                             placeholder="(11) 98888-7777 ou grupo" style={{ width: 200, fontSize: 12, padding: '4px 8px' }} />
+                          {p.ultimo_print_path && (
+                            <label style={{ fontSize: 11.5, color: 'var(--text2)', display: 'flex', alignItems: 'center', gap: 4 }}
+                              title={`Print da tabela de parcelas de ${fmtData(p.ultimo_print_em)}`}>
+                              <input type="checkbox" checked={!!envio.print} onChange={(e) => setEnvio((x) => ({ ...x, print: e.target.checked }))} />
+                              com o print das parcelas
+                            </label>
+                          )}
                           <button className="btn btn-accent btn-sm" disabled={envio.enviando} onClick={() => enviarNoWhats(p)}>
                             <SendIcon size={12} /> {envio.enviando ? 'Enviando…' : 'Enviar'}
                           </button>

@@ -112,9 +112,10 @@ export function situacaoGuia(d) {
   return 'a_entregar'
 }
 
-export async function enviarGuia(documentoId, destino = null) {
+// incluirPrint: guia de parcelamento manda também o print da tabela de parcelas
+export async function enviarGuia(documentoId, destino = null, { incluirPrint = false } = {}) {
   const resp = await fetch('/.netlify/functions/entregas-enviar', {
-    method: 'POST', headers: await cabecalhosFunctions(), body: JSON.stringify({ documentoId, destino }),
+    method: 'POST', headers: await cabecalhosFunctions(), body: JSON.stringify({ documentoId, destino, incluirPrint }),
   })
   const r = await resp.json().catch(() => ({}))
   if (!resp.ok) throw new Error(r.error || `Falha no envio (${resp.status}).`)

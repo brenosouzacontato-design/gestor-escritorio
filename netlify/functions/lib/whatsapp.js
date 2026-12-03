@@ -58,7 +58,9 @@ function nomeArquivoSeguro(nome, padrao = 'documento') {
 }
 
 function corpoDocumento(versao, numero, { media, fileName, caption = '', mimetype = 'application/pdf' }) {
-  const midia = { mediatype: 'document', mimetype, fileName: nomeArquivoSeguro(fileName), caption, media }
+  // imagem (ex.: print da tabela de parcelas) vai como foto; o resto como documento
+  const mediatype = /^image\//.test(mimetype) ? 'image' : 'document'
+  const midia = { mediatype, mimetype, fileName: nomeArquivoSeguro(fileName), caption, media }
   return versao >= 2 ? { number: numero, ...midia } : { number: numero, mediaMessage: midia }
 }
 

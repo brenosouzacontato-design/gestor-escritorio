@@ -26,3 +26,9 @@ test('documento: nome de arquivo sem barra nem caractere proibido (senão não a
   assert.strictEqual(nome('/.pdf'), 'documento.pdf')
   assert.strictEqual(nome('guia DAS.pdf'), 'guia DAS.pdf')
 })
+
+test('imagem (print das parcelas) vai como foto', () => {
+  const c = corpoDocumento(2, '55119', { media: 'https://x/p.png', fileName: 'Parcelas 123.png', caption: 'Resumo', mimetype: 'image/png' })
+  assert.strictEqual(c.mediatype, 'image')
+  assert.strictEqual(c.fileName, 'Parcelas 123.png')
+})
