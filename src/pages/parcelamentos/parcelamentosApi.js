@@ -39,7 +39,7 @@ export async function listarParcelamentos() {
   if (ids.length) {
     const { data: docs, error: errDocs } = await supabase
       .from('documentos')
-      .select('id, parcelamento_id, nome_arquivo, storage_path, valor_guia, vencimento_guia, parcela_numero, pago_em, obrigacao_id, created_at')
+      .select('id, parcelamento_id, nome_arquivo, storage_path, valor_guia, vencimento_guia, parcela_numero, pago_em, obrigacao_id, created_at, entregue_em, entrega_destino, entrega_erro')
       .in('parcelamento_id', ids)
       .order('vencimento_guia', { ascending: false, nullsFirst: false });
     if (errDocs) throw errDocs;
@@ -49,6 +49,8 @@ export async function listarParcelamentos() {
   for (const g of guias) (porParc[g.parcelamento_id] ||= []).push(g);
   return (data || []).map((p) => ({ ...p, guias: porParc[p.id] || [] }));
 }
+
+export { enviarGuia } from '../entregas/entregasApi';
 
 export async function urlDaGuia(storagePath) {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(storagePath, 60 * 10);
@@ -79,12 +81,19 @@ export async function atualizarParcelamento(id, patch) {
 
 // O robô olha a fila a cada minuto (deploy/robo-parcelamentos/robo.py).
 // Schema: supabase-schema-parcelamentos-buscar-agora.sql.
-export async function solicitarBusca(ids) {
+// modo 'todas': o robô tira o print da tabela de parcelas e emite todas as
+// que estão em aberto até o fim do mês (vencidas e a do mês), não só a próxima.
+export async function solicitarBusca(ids, modo = null) {
+  const patch = { busca_solicitada_em: new Date().toISOString() };
+  if (modo) patch.busca_modo = modo;
   const { error } = await supabase
     .from('parcelamentos')
-    .update({ busca_solicitada_em: new Date().toISOString() })
+    .update(patch)
     .in('id', ids);
   if (!error) return;
+  if (/busca_modo/.test(error.message || '')) {
+    throw new Error('rode o supabase-schema-parcelamentos-obrigacoes.sql no Supabase.');
+  }
   if (/busca_solicitada_em/.test(error.message || '')) {
     throw new Error('rode o supabase-schema-parcelamentos-buscar-agora.sql no Supabase.');
   }
@@ -93,6 +102,7 @@ export async function solicitarBusca(ids) {
 
 export async function cancelarBusca(id) {
   await atualizarParcelamento(id, { busca_solicitada_em: null });
+  await atualizarParcelamento(id, { busca_modo: null }).catch(() => {});
 }
 
 // Esperando o robô pegar, ou com o robô trabalhando nele. O limite de 2h

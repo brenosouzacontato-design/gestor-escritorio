@@ -102,3 +102,15 @@ def gravar_guia(parcelamento: dict, conteudo: bytes, nome_arquivo: str, dados: d
         "parcelamento_id": parcelamento["id"], "parcela_numero": dados.get("parcela"),
     })
     return {"storage_path": caminho, "ligada_obrigacao": bool(obrigacao_id)}
+
+
+def gravar_print(parcelamento_id: str, conteudo: bytes) -> str:
+    """Print da tabela de prestações no bucket; fica em parcelamentos.ultimo_print_path."""
+    caminho = f"parcelamentos/prints/{parcelamento_id}/{uuid.uuid4()}.png"
+    _req("POST", f"/storage/v1/object/{BUCKET}/{caminho}", data=conteudo, headers={"Content-Type": "image/png"})
+    try:
+        atualizar_parcelamento(parcelamento_id, {"ultimo_print_path": caminho, "ultimo_print_em": agora()})
+    except RuntimeError as e:  # supabase-schema-parcelamentos-obrigacoes.sql não aplicado
+        if "ultimo_print" not in str(e):
+            raise
+    return caminho
