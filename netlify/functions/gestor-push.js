@@ -22,7 +22,7 @@ exports.handler = async (event) => {
   if (!pushConfigurado()) {
     return resposta(503, { error: 'Avisos no aparelho ainda não configurados: faltam VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY no Netlify.' })
   }
-  const negado = await exigirEscritorio(event, 'gestor-push')
+  const negado = await exigirEscritorio(event, 'gestor-push', { sempre: true })
   if (negado) return negado
 
   if (event.httpMethod === 'GET') return resposta(200, { chavePublica: process.env.VAPID_PUBLIC_KEY })

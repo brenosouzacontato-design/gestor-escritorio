@@ -17,7 +17,7 @@ const { resumoWhatsapp } = require('./lib/folhaEmail')
 const LIMITE_MS = 12 * 60 * 1000 // background roda até 15 min
 
 exports.handler = async (event) => {
-  if (await exigirEscritorio(event, 'guias-email-whatsapp-background')) return
+  if (await exigirEscritorio(event, 'guias-email-whatsapp-background', { sempre: true })) return
 
   let remoteJid
   try {

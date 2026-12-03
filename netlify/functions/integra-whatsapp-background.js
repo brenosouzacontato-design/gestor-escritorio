@@ -31,7 +31,7 @@ function legenda(pedido, guia) {
 }
 
 exports.handler = async (event) => {
-  if (await exigirEscritorio(event, 'integra-whatsapp-background')) return
+  if (await exigirEscritorio(event, 'integra-whatsapp-background', { sempre: true })) return
 
   let pedido, remoteJid, remetente
   try {

@@ -17,7 +17,7 @@ const MODELO = process.env.ASSESSOR_MODELO || 'claude-opus-5-5';
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return resposta(405, { error: 'Método não permitido, use POST.' });
 
-  const negado = await exigirEscritorio(event, 'assessor-resumo');
+  const negado = await exigirEscritorio(event, 'assessor-resumo', { sempre: true });
   if (negado) return negado;
 
   let resumo;

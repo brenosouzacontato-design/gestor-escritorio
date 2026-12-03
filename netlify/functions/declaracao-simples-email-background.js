@@ -20,7 +20,7 @@ const BUCKET = 'documentos'
 const API_KEY = process.env.ANTHROPIC_API_KEY
 
 exports.handler = async (event) => {
-  if (await exigirEscritorio(event, 'declaracao-simples-email-background')) return
+  if (await exigirEscritorio(event, 'declaracao-simples-email-background', { sempre: true })) return
 
   let declaracoes
   try {
