@@ -133,7 +133,7 @@ async function executar(p, event, sb) {
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return json(405, { erro: 'Use POST' })
-  const negado = await exigirEscritorio(event, 'integra-contador')
+  const negado = await exigirEscritorio(event, 'integra-contador', { sempre: true })
   if (negado) return negado
   let p
   try { p = JSON.parse(event.body || '{}') } catch { return json(400, { erro: 'Corpo inválido' }) }

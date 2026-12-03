@@ -26,7 +26,7 @@ exports.handler = async (event) => {
     return resposta(405, { error: 'Método não permitido, use POST.' })
   }
 
-  const negado = await exigirEscritorio(event, 'documentos-fiscais-sincronizar')
+  const negado = await exigirEscritorio(event, 'documentos-fiscais-sincronizar', { sempre: true })
   if (negado) return negado
 
   const { data: cfg, error: errCfg } = await supabase

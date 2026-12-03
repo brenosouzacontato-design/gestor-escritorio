@@ -15,7 +15,7 @@ const EVOLUTION_INSTANCE = process.env.EVOLUTION_INSTANCE
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') return resposta(405, { error: 'Método não permitido, use GET.' })
-  const negado = await exigirEscritorio(event, 'whatsapp-grupos')
+  const negado = await exigirEscritorio(event, 'whatsapp-grupos', { sempre: true })
   if (negado) return negado
   if (!EVOLUTION_URL || !EVOLUTION_KEY || !EVOLUTION_INSTANCE) {
     return resposta(500, { error: 'WhatsApp não configurado (EVOLUTION_API_URL/KEY/INSTANCE).' })

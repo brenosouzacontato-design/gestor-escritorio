@@ -11,7 +11,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') return resposta(405, { error: 'Use GET.' })
-  const negado = await exigirEscritorio(event, 'assessor-chat-resultado')
+  const negado = await exigirEscritorio(event, 'assessor-chat-resultado', { sempre: true })
   if (negado) return negado
 
   const id = String(event.queryStringParameters?.id || '')

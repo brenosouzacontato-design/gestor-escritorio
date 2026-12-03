@@ -35,7 +35,7 @@ exports.handler = async (event) => {
     return resposta(405, { error: 'Método não permitido, use POST.' });
   }
 
-  const negado = await exigirEscritorio(event, 'extrair-situacao-fiscal');
+  const negado = await exigirEscritorio(event, 'extrair-situacao-fiscal', { sempre: true });
   if (negado) return negado;
 
   let pdfBase64, filename, clientes;

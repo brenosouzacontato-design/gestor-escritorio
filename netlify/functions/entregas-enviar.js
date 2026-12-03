@@ -23,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return resposta(405, { error: 'Método não permitido, use POST.' })
-  const negado = await exigirEscritorio(event, 'entregas-enviar')
+  const negado = await exigirEscritorio(event, 'entregas-enviar', { sempre: true })
   if (negado) return negado
 
   let documentoId, destinoPedido

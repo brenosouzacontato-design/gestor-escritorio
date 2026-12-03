@@ -13,7 +13,7 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return resposta(405, { error: 'Método não permitido, use POST.' })
-  const negado = await exigirEscritorio(event, 'mensagens-enviar')
+  const negado = await exigirEscritorio(event, 'mensagens-enviar', { sempre: true })
   if (negado) return negado
 
   let ids

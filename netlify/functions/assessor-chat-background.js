@@ -21,7 +21,7 @@ const MAX_RETOMADAS = 4
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return
-  if (await exigirEscritorio(event, 'assessor-chat-background')) return
+  if (await exigirEscritorio(event, 'assessor-chat-background', { sempre: true })) return
 
   connectLambda(event)
   const loja = getStore('assessor-chat')

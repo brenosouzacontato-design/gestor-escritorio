@@ -25,7 +25,7 @@ const supabase = createClient(
 exports.handler = async (event) => {
   // só a própria aplicação dispara (dispararSincronizacaoBackground manda o
   // segredo interno); o Netlify já respondeu 202 pra quem chamou
-  if (await exigirEscritorio(event, 'documentos-fiscais-sincronizar-background')) return
+  if (await exigirEscritorio(event, 'documentos-fiscais-sincronizar-background', { sempre: true })) return
 
   const { data: cfg, error: errCfg } = await supabase
     .from('configuracoes')

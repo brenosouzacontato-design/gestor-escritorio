@@ -27,7 +27,7 @@ const { AGUARDANDO, IMPORTANDO, IMPORTADO, resultadoImportacao } = extratoWhatsa
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
 export const handler = async (event) => {
-  if (await exigirEscritorio(event, 'importar-extrato-background')) return
+  if (await exigirEscritorio(event, 'importar-extrato-background', { sempre: true })) return
 
   let documentoId, remoteJid
   try {

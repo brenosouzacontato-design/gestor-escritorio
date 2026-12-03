@@ -68,7 +68,7 @@ const SCHEMA = {
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return resposta(405, { error: 'Método não permitido, use POST.' });
-  const negado = await exigirEscritorio(event, 'identificar-lancamentos');
+  const negado = await exigirEscritorio(event, 'identificar-lancamentos', { sempre: true });
   if (negado) return negado;
   if (!process.env.ANTHROPIC_API_KEY) return resposta(500, { error: 'ANTHROPIC_API_KEY não configurada nas variáveis de ambiente do Netlify.' });
 

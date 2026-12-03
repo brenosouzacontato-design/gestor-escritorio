@@ -26,7 +26,7 @@ async function marcar(pedidoId, campos) {
 }
 
 exports.handler = async (event) => {
-  if (await exigirEscritorio(event, 'nfse-whatsapp-background')) return
+  if (await exigirEscritorio(event, 'nfse-whatsapp-background', { sempre: true })) return
 
   let pedidoId, remoteJid
   try {

@@ -24,7 +24,7 @@ exports.handler = async (event) => {
     return resposta(405, { error: 'Método não permitido, use POST.' });
   }
 
-  const negado = await exigirEscritorio(event, 'identificar-documento');
+  const negado = await exigirEscritorio(event, 'identificar-documento', { sempre: true });
   if (negado) return negado;
 
   let arquivoBase64, filename, mimeType, candidatos;

@@ -256,6 +256,12 @@ service key).
 | `whatsapp-webhook` | Evolution API | Qualquer um injetava documentos falsos | `?segredo=` quando `WHATSAPP_WEBHOOK_SEGREDO` está definida; `iniciar-gestor.bat` monta a URL com ele. |
 | `lembretes-cron`, `honorarios-cron`, `documentos-fiscais-cron` | agendador do Netlify | Pela documentação do Netlify, funções agendadas não são chamáveis por URL em produção (confirmar com um curl) | Nada. |
 
+**Antecipado (dez/2026):** as functions só do escritório (as que usam `exigirEscritorio`, menos o
+`painel-push`) passaram a chamar `exigirEscritorio(event, nome, { sempre: true })`: recusam quem não
+tem login nem o segredo interno **mesmo com `EXIGIR_AUTENTICACAO` desligada**. O painel do cliente não
+chama nenhuma delas. O `painel-push` fica de fora porque, no painel aberto pelo link, o site manda o
+token do cliente no lugar do login do escritório.
+
 Há também `supabase/functions/oneflow-proxy` (Edge Function), que o front não usa (ele
 chama a versão do Netlify). Se estiver publicada no Supabase, remover ou proteger.
 

@@ -63,7 +63,7 @@ const somarDias = (iso, n) => {
 class Aviso extends Error {}
 
 export const handler = async (event) => {
-  if (await exigirEscritorio(event, 'documento-processar-background')) return
+  if (await exigirEscritorio(event, 'documento-processar-background', { sempre: true })) return
 
   let corpo
   try {

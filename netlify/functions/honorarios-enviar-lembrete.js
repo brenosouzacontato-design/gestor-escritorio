@@ -25,7 +25,7 @@ exports.handler = async (event) => {
     return resposta(405, { error: 'Método não permitido, use POST.' })
   }
 
-  const negado = await exigirEscritorio(event, 'honorarios-enviar-lembrete')
+  const negado = await exigirEscritorio(event, 'honorarios-enviar-lembrete', { sempre: true })
   if (negado) return negado
 
   let honorarioId, textoPersonalizado

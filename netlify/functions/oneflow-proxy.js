@@ -21,7 +21,7 @@ exports.handler = async function(event) {
   }
   if (event.httpMethod === "OPTIONS") return { statusCode: 200, headers: CORS, body: "" }
   // proxy pro OneFlow/Omie é só do escritório logado (ver lib/autenticacao.js)
-  const negado = await exigirEscritorio(event, 'oneflow-proxy', { headersExtras: CORS })
+  const negado = await exigirEscritorio(event, 'oneflow-proxy', { headersExtras: CORS, sempre: true })
   if (negado) return negado
   try {
     const { url, method, authorization, bodyData } = JSON.parse(event.body)

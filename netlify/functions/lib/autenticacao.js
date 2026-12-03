@@ -116,9 +116,14 @@ function tolerar(nomeFunction, motivo, headersExtras) {
   return null
 }
 
-async function exigirEscritorio(event, nomeFunction, { headersExtras = {} } = {}) {
+// sempre: true = recusa quem não tem login mesmo com EXIGIR_AUTENTICACAO
+// desligada. Vale para as functions que só o escritório (ou a própria app,
+// com o segredo interno) chama: o painel do cliente não depende delas, então
+// não precisam esperar o passo 4 do RLS (docs/seguranca-rls.md, seção 7).
+async function exigirEscritorio(event, nomeFunction, { headersExtras = {}, sempre = false } = {}) {
   if (chamadaInterna(event)) return null
   if (await usuarioEscritorio(event)) return null
+  if (sempre) return negar(nomeFunction, 'chamada sem login do escritório', headersExtras)
   return tolerar(nomeFunction, 'chamada sem login do escritório', headersExtras)
 }
 
