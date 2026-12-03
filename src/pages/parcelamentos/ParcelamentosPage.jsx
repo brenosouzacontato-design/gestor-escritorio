@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   LayersIcon, UploadCloudIcon, FileIcon, XIcon, ChevronDownIcon, ChevronUpIcon,
-  AlertTriangleIcon, CheckCircleIcon, ExternalLinkIcon, SearchIcon, RefreshCwIcon, UserIcon, DownloadIcon,
+  AlertTriangleIcon, CheckCircleIcon, ExternalLinkIcon, SearchIcon, RefreshCwIcon, UserIcon, DownloadIcon, SendIcon, ListChecksIcon, ImageIcon,
 } from 'lucide-react'
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
@@ -14,7 +14,7 @@ import EmpresaCombobox from '../../components/EmpresaCombobox'
 import CodigosAcessoSimples from './CodigosAcessoSimples'
 import {
   ORIGENS, listarParcelamentos, prepararImportacao, salvarGuia, urlDaGuia, atualizarParcelamento, vincularEmpresa,
-  solicitarBusca, cancelarBusca, buscaEmAndamento,
+  solicitarBusca, cancelarBusca, buscaEmAndamento, enviarGuia,
 } from './parcelamentosApi'
 
 const fmtMoeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
@@ -94,8 +94,8 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
 
   const importar = async () => {
     setImportando(true)
-    let ok = 0, ligadas = 0, tarefas = 0
-    const falhas = []
+    let ok = 0, ligadas = 0, tarefas = 0, obrigs = 0
+    const falhas = [], avisos = []
     // mais antigas primeiro: o parcelamento termina com os dados da guia mais nova
     const ordem = [...prontos].sort((a, b) => (a.dados.vencimento || '').localeCompare(b.dados.vencimento || ''))
     for (const it of ordem) {
@@ -104,6 +104,8 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
         ok++
         if (r.ligadaObrigacao) ligadas++
         if (r.tarefaCriada) tarefas++
+        obrigs += r.obrigacoesCriadas || 0
+        if (r.erroObrigacoes) avisos.push(r.erroObrigacoes)
         setItens((prev) => prev.filter((p) => p.chave !== it.chave))
       } catch (e) {
         falhas.push(`${it.arquivo.name}: ${e.message}`)
@@ -112,7 +114,9 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
     setImportando(false)
     await carregar()
     if (tarefas) useStore.getState().fetchTarefas?.()
-    const sufixoTarefas = tarefas ? `; ${tarefas} tarefa(s) criada(s) para acompanhar o parcelamento` : ''
+    const sufixoTarefas = (tarefas ? `; ${tarefas} tarefa(s) criada(s) para acompanhar o parcelamento` : '')
+      + (obrigs ? `; ${obrigs} obrigação(ões) das parcelas criada(s)` : '')
+      + (avisos.length ? `; obrigações não criadas: ${avisos[0]}` : '')
     show?.(falhas.length
       ? `${ok} importada(s); ${falhas.length} com erro — ${falhas.join('; ')}`
       : `${ok} guia(s) importada(s)${ligadas ? `, ${ligadas} ligada(s) à obrigação do mês` : ''}${sufixoTarefas}`)
@@ -148,6 +152,9 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
   const podeBuscar = (p) => p.origem === 'PGFN' && p.status === 'ativo' && !!p.documento_devedor && !!p.conta
     && !(p.ultima_guia_vencimento || '').startsWith(mesAtual())
   const pendentes = daEmpresa.filter((p) => podeBuscar(p) && p.busca_automatica && !buscaEmAndamento(p))
+  // "todas em aberto": vale mesmo com a guia do mês já no gestor
+  const podeBuscarTodas = (p) => p.origem === 'PGFN' && p.status === 'ativo' && !!p.documento_devedor && !!p.conta
+  const ativosPgfn = daEmpresa.filter((p) => podeBuscarTodas(p) && !buscaEmAndamento(p))
   // "aguardando captcha" também muda sozinho: acompanha enquanto for recente
   const acompanhar = daEmpresa.some((p) => buscaEmAndamento(p)
     || (p.ultima_busca_status === 'aguardando_captcha' && Date.now() - new Date(p.ultima_busca_em || 0).getTime() < 40 * 60 * 1000))
@@ -158,12 +165,15 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
     return () => clearInterval(t)
   }, [acompanhar]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const buscarAgora = async (lista) => {
+  const buscarAgora = async (lista, modo = null) => {
     const nomes = lista.map((p) => p.clientes?.nome || p.nome_devedor || p.conta).join(', ')
-    if (!window.confirm(`Buscar ${lista.length} guia(s) agora?\n\n${nomes}\n\nO robô começa em cerca de 1 minuto (ou quando terminar o que estiver fazendo) e manda o link no WhatsApp: cada guia pede um captcha.`)) return
+    const oque = modo === 'todas'
+      ? `Buscar TODAS as guias em aberto (vencidas e do mês) de ${lista.length} parcelamento(s)?\n\n${nomes}\n\nO robô tira um print da tabela de parcelas e manda no WhatsApp junto com as guias.`
+      : `Buscar ${lista.length} guia(s) agora?\n\n${nomes}`
+    if (!window.confirm(`${oque}\n\nO robô começa em cerca de 1 minuto (ou quando terminar o que estiver fazendo) e manda o link no WhatsApp: cada parcelamento pede um captcha.`)) return
     setSolicitando(true)
     try {
-      await solicitarBusca(lista.map((p) => p.id))
+      await solicitarBusca(lista.map((p) => p.id), modo)
       show?.('Pedido enviado. O robô avisa no WhatsApp quando precisar do captcha.')
       await carregar({ silencioso: true })
     } catch (e) { show?.('Não consegui pedir a busca: ' + e.message) }
@@ -187,8 +197,39 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
 
   const vincular = async (p, clienteId) => {
     if (!clienteId) return
-    try { await vincularEmpresa(p.id, clienteId); await carregar(); show?.('Parcelamento ligado à empresa.') }
+    try {
+      const r = await vincularEmpresa(p.id, clienteId); await carregar()
+      show?.(`Parcelamento ligado à empresa${r?.criadas ? `; ${r.criadas} obrigação(ões) das parcelas criada(s)` : ''}${r?.erro ? `; obrigações não criadas: ${r.erro}` : ''}.`)
+    }
     catch (e) { show?.('Erro: ' + e.message) }
+  }
+
+  // envio da guia no WhatsApp: { guiaId, numero, enviando }
+  const [envio, setEnvio] = useState(null)
+  const numeroPadrao = (p) => {
+    if (!p.cliente_id) return p.whatsapp_envio || ''
+    const c = clientes.find((x) => x.id === p.cliente_id)
+    return c?.whatsapp_entrega || c?.telefone || ''
+  }
+  const enviarNoWhats = async (p) => {
+    if (!envio?.numero?.trim()) { show?.('Informe o número de WhatsApp.'); return }
+    setEnvio((e) => ({ ...e, enviando: true }))
+    try {
+      const r = await enviarGuia(envio.guiaId, envio.numero.trim())
+      // avulso: guarda o número para as próximas guias (e para o robô)
+      if (!p.cliente_id && envio.numero.trim() !== (p.whatsapp_envio || '')) await atualizarParcelamento(p.id, { whatsapp_envio: envio.numero.trim() })
+      show?.(`Guia enviada no WhatsApp ${r.destino}.`)
+      setEnvio(null)
+      await carregar()
+    } catch (e) {
+      show?.('Erro no envio: ' + e.message)
+      setEnvio((x) => ({ ...x, enviando: false }))
+    }
+  }
+  const salvarWhatsAvulso = async (p, numero) => {
+    if ((numero || '') === (p.whatsapp_envio || '')) return
+    try { await atualizarParcelamento(p.id, { whatsapp_envio: numero || null }); await carregar(); show?.('WhatsApp do avulso salvo.') }
+    catch (e) { show?.(/whatsapp_envio/.test(e.message) ? 'Rode supabase-schema-parcelamentos-obrigacoes.sql no Supabase.' : 'Erro: ' + e.message) }
   }
 
   const mudarStatus = async (p, status) => {
@@ -211,6 +252,10 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
           <button className="btn btn-accent btn-sm" onClick={() => buscarAgora(pendentes)} disabled={carregando || solicitando || !pendentes.length}
             title={pendentes.length ? 'O robô busca as guias PGFN que faltam neste mês' : 'Nenhuma guia PGFN pendente neste mês'}>
             <DownloadIcon size={13} /> Buscar guias agora{pendentes.length ? ` (${pendentes.length})` : ''}
+          </button>
+          <button className="btn btn-sm" onClick={() => buscarAgora(ativosPgfn, 'todas')} disabled={carregando || solicitando || !ativosPgfn.length}
+            title="O robô emite todas as parcelas em aberto (vencidas e do mês) dos parcelamentos PGFN e manda o print da tabela">
+            <ListChecksIcon size={13} /> Todas em aberto{ativosPgfn.length ? ` (${ativosPgfn.length})` : ''}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={() => carregar()} title="Atualizar"><RefreshCwIcon size={13} /></button>
         </div>
@@ -365,7 +410,7 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                   )}
                   {p.status !== 'ativo' && <span style={{ fontSize: 10.5, color: 'var(--text3)' }}>{p.status}</span>}
                   {guiaDoMes && <span style={{ fontSize: 10.5, color: 'var(--ok)', display: 'flex', gap: 3, alignItems: 'center' }}><CheckCircleIcon size={11} /> guia do mês</span>}
-                  {p.busca_solicitada_em && <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--info)' }}>Na fila do robô</span>}
+                  {p.busca_solicitada_em && <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--info)' }}>Na fila do robô{p.busca_modo === 'todas' ? ' (todas em aberto)' : ''}</span>}
                   {statusBusca && !p.busca_solicitada_em && <span style={{ fontSize: 10.5, fontWeight: 700, color: statusBusca.color }} title={p.ultima_busca_msg || ''}>{statusBusca.label}</span>}
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 3 }}>
@@ -389,6 +434,16 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                 <button className="btn btn-ghost btn-sm" disabled={solicitando} onClick={() => buscarAgora([p])} title="O robô busca a guia deste parcelamento agora">
                   <DownloadIcon size={13} /> Buscar guia
                 </button>
+              )}
+              {podeBuscarTodas(p) && !buscaEmAndamento(p) && (
+                <button className="btn btn-ghost btn-sm" disabled={solicitando} onClick={() => buscarAgora([p], 'todas')}
+                  title="Emite todas as parcelas em aberto (vencidas e do mês) e manda o print da tabela de parcelas">
+                  <ListChecksIcon size={13} /> Todas em aberto
+                </button>
+              )}
+              {p.ultimo_print_path && (
+                <button className="btn btn-icon btn-ghost" title={`Print da tabela de parcelas (${fmtData(p.ultimo_print_em)})`}
+                  onClick={() => abrirGuia({ storage_path: p.ultimo_print_path })}><ImageIcon size={14} /></button>
               )}
               {p.busca_solicitada_em && (
                 <button className="btn btn-ghost btn-sm" onClick={() => cancelarPedido(p)} title="Tirar da fila antes de o robô pegar">
@@ -416,6 +471,14 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                 </div>
                 {!p.cliente_id && (
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text2)' }}>WhatsApp para envio das guias:</span>
+                    <input key={p.whatsapp_envio || ''} defaultValue={p.whatsapp_envio || ''} placeholder="(11) 98888-7777"
+                      onBlur={(e) => salvarWhatsAvulso(p, e.target.value.trim())} style={{ width: 180, fontSize: 12, padding: '4px 8px' }} />
+                    <span style={{ fontSize: 10.5, color: 'var(--text3)' }}>o robô também manda a guia gerada para este número</span>
+                  </div>
+                )}
+                {!p.cliente_id && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
                     <span style={{ fontSize: 12, color: 'var(--text2)' }}>Ligar a uma empresa:</span>
                     <div style={{ flex: 1, minWidth: 220, maxWidth: 380 }}>
                       <EmpresaCombobox empresas={clientes} value="" onChange={(id) => vincular(p, id)} />
@@ -427,8 +490,10 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                 <div style={{ display: 'grid', gap: 5 }}>
                   {p.guias.map((g) => {
                     const vencida = !g.pago_em && g.vencimento_guia && g.vencimento_guia < hojeISO()
+                    const abertoEnvio = envio?.guiaId === g.id
                     return (
-                      <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface2)', fontSize: 11.5 }}>
+                      <div key={g.id}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface2)', fontSize: 11.5 }}>
                         <span style={{ width: 54, color: 'var(--text3)', fontWeight: 700 }}>{g.parcela_numero ? `#${g.parcela_numero}` : '—'}</span>
                         <span style={{ flex: 1, color: 'var(--text2)' }}>
                           Vence {fmtData(g.vencimento_guia)} · {fmtMoeda(g.valor_guia)}
@@ -437,7 +502,22 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                         <span style={{ fontWeight: 700, color: g.pago_em ? 'var(--ok)' : vencida ? 'var(--danger)' : 'var(--warn)' }}>
                           {g.pago_em ? `Paga ${fmtData(g.pago_em)}` : vencida ? 'Vencida' : 'Em aberto'}
                         </span>
+                        {g.entregue_em && <span title={`Enviada para ${g.entrega_destino || ''}`} style={{ color: 'var(--ok)', fontSize: 10.5 }}>enviada {fmtData(g.entregue_em)}</span>}
+                        <button className="btn btn-icon btn-ghost" title="Enviar no WhatsApp" onClick={() => setEnvio(abertoEnvio ? null : { guiaId: g.id, numero: numeroPadrao(p) })}><SendIcon size={13} /></button>
                         <button className="btn btn-icon btn-ghost" title="Abrir guia" onClick={() => abrirGuia(g)}><ExternalLinkIcon size={13} /></button>
+                      </div>
+                      {abertoEnvio && (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '6px 10px 2px 64px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>WhatsApp:</span>
+                          <input autoFocus value={envio.numero} onChange={(e) => setEnvio((x) => ({ ...x, numero: e.target.value }))}
+                            onKeyDown={(e) => { if (e.key === 'Enter') enviarNoWhats(p) }}
+                            placeholder="(11) 98888-7777 ou grupo" style={{ width: 200, fontSize: 12, padding: '4px 8px' }} />
+                          <button className="btn btn-accent btn-sm" disabled={envio.enviando} onClick={() => enviarNoWhats(p)}>
+                            <SendIcon size={12} /> {envio.enviando ? 'Enviando…' : 'Enviar'}
+                          </button>
+                          <button className="btn btn-ghost btn-sm" onClick={() => setEnvio(null)}>Cancelar</button>
+                        </div>
+                      )}
                       </div>
                     )
                   })}

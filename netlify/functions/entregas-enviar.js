@@ -6,7 +6,8 @@
 // vez, assim nenhuma chamada passa do limite de tempo do Netlify.
 //   POST { documentoId, destino? }  → { ok, destino } | { error }
 // `destino` (opcional) troca o número/grupo só desse envio; sem ele vale
-// clientes.whatsapp_entrega e, se vazio, clientes.telefone.
+// clientes.whatsapp_entrega e, se vazio, clientes.telefone. Guia de parcelamento
+// avulso (sem empresa): destino ou parcelamentos.whatsapp_envio.
 // Exige login do escritório. Colunas em supabase-schema-central-entregas.sql.
 
 const { createClient } = require('@supabase/supabase-js')
@@ -37,15 +38,19 @@ exports.handler = async (event) => {
 
   try {
     const { data: doc, error } = await supabase.from('documentos')
-      .select('*, clientes(id, nome, telefone, whatsapp_entrega), obrigacoes(titulo, tipo, competencia), parcelamentos(origem, descricao)')
+      .select('*, clientes(id, nome, telefone, whatsapp_entrega), obrigacoes(titulo, tipo, competencia), parcelamentos(origem, descricao, nome_devedor, whatsapp_envio)')
       .eq('id', documentoId).maybeSingle()
     if (error) throw error
     if (!doc?.storage_path) return resposta(404, { error: 'Guia não encontrada.' })
-    if (!doc.clientes) return resposta(400, { error: 'A guia não está ligada a uma empresa.' })
+    // parcelamento avulso (sem empresa): vai para o número informado ou o salvo no parcelamento
+    if (!doc.clientes && !doc.parcelamentos) return resposta(400, { error: 'A guia não está ligada a uma empresa.' })
 
-    const destino = numeroWhatsapp(destinoPedido || doc.clientes.whatsapp_entrega || doc.clientes.telefone)
+    const destino = numeroWhatsapp(destinoPedido
+      || (doc.clientes ? (doc.clientes.whatsapp_entrega || doc.clientes.telefone) : doc.parcelamentos.whatsapp_envio))
     if (!destino) {
-      return resposta(400, { error: `${doc.clientes.nome}: sem WhatsApp de entrega. Cadastre o número na aba Empresas da Central.` })
+      return resposta(400, { error: doc.clientes
+        ? `${doc.clientes.nome}: sem WhatsApp de entrega. Cadastre o número na aba Empresas da Central.`
+        : 'Informe o número de WhatsApp para enviar a guia do avulso.' })
     }
 
     const { data: assinado, error: errAssinar } = await supabase.storage.from('documentos')
@@ -83,7 +88,7 @@ function tituloGuia(doc) {
 function legenda(doc) {
   const comp = doc.obrigacoes?.competencia
   const linhas = [
-    `Olá! Segue a guia *${tituloGuia(doc)}*${comp ? ` (competência ${comp})` : ''} de *${doc.clientes.nome}*.`,
+    `Olá! Segue a guia *${tituloGuia(doc)}*${comp ? ` (competência ${comp})` : ''} de *${doc.clientes?.nome || doc.parcelamentos?.nome_devedor || ''}*.`,
   ]
   if (doc.valor_guia != null) linhas.push(`💰 Valor: ${Number(doc.valor_guia).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`)
   if (doc.vencimento_guia) {

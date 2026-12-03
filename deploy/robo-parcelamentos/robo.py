@@ -107,7 +107,8 @@ def rodar_pedidos() -> int:
     fila = []
     for p in pedidos:
         # emitir de novo pegaria a parcela seguinte: quem já tem a guia do mês fica de fora
-        if tem_guia_do_mes(p, hoje):
+        # (menos no "todas em aberto", que só emite as que vencem até o fim do mês)
+        if p.get("busca_modo") != "todas" and tem_guia_do_mes(p, hoje):
             db.marcar_busca(p["id"], "ok", "A guia deste mês já estava no gestor.")
         else:
             fila.append(p)
@@ -143,6 +144,10 @@ def buscar(fila: list[dict], parcmei: list[dict], feitos: set[str] | None = None
         for i, p in enumerate(fila, 1):
             nome = nome_de(p)
             try:
+                if p.get("busca_modo") == "todas":
+                    resultados.extend(buscar_todas(page, p, i, len(fila)))
+                    feitos.add(p["id"])
+                    continue
                 emissao = sispar.emitir_parcela(
                     page, p["documento_devedor"], p["conta"], MINUTOS_CAPTCHA,
                     ao_preencher=lambda: db.marcar_busca(p["id"], "aguardando_captcha", f"Captcha {i}/{len(fila)}"),
@@ -211,7 +216,74 @@ def processar(p: dict, emissao: sispar.Emissao) -> tuple[str, str, str]:
     resumo = f"parcela {emissao.prestacao or '?'}/{emissao.total_parcelas or '?'} · {fmt_moeda(dados.get('valor'))} · vence {fmt_data(venc)}{faltam}"
     db.marcar_busca(p["id"], "ok", resumo + ("" if r["ligada_obrigacao"] else " · sem obrigação do mês"))
     aviso.documento(emissao.conteudo, nome_arquivo, f"{nome} — {resumo}")
+    erro_envio = enviar_ao_avulso(p, lambda n: aviso.documento_para(n, emissao.conteudo, nome_arquivo, f"{nome} — {resumo}"))
+    if erro_envio:
+        resumo += f" · WhatsApp do avulso falhou: {erro_envio}"
     return ("✅", nome, resumo)
+
+
+def enviar_ao_avulso(p: dict, enviar) -> str | None:
+    """Parcelamento avulso (sem empresa) com WhatsApp informado na tela: manda também para ele."""
+    if p.get("cliente_id") or not p.get("whatsapp_envio"):
+        return None
+    numero = emissor.numero_whatsapp(p["whatsapp_envio"])
+    if not numero:
+        return f"número inválido ({p['whatsapp_envio']})"
+    return enviar(numero)
+
+
+def fim_do_mes(hoje: date) -> str:
+    return date(hoje.year, hoje.month, calendar.monthrange(hoje.year, hoje.month)[1]).isoformat()
+
+
+def buscar_todas(page, p: dict, i: int, n: int) -> list[tuple[str, str, str]]:
+    """Botão "Buscar todas em aberto": print da tabela de prestações + emite todas as
+    parcelas não emitidas que vencem até o fim do mês (vencidas e a do mês)."""
+    nome = nome_de(p)
+    hoje = datetime.now(TZ).date()
+    try:
+        r = sispar.emitir_em_aberto(
+            page, p["documento_devedor"], p["conta"], MINUTOS_CAPTCHA, fim_do_mes(hoje),
+            ao_preencher=lambda: db.marcar_busca(p["id"], "aguardando_captcha", f"Captcha {i}/{n}"),
+            ao_esperar=lambda m: aviso.texto(f"⏳ Ainda esperando o captcha de {nome} ({m} min). {LINK_TELA}"),
+        )
+    finally:
+        db.atualizar_parcelamento(p["id"], {"busca_modo": None})
+
+    abertas = ", ".join(
+        f"{l['prestacao'] or '?'} ({fmt_data(l['vencimento'])})" for l in r.em_aberto) or "nenhuma"
+    legenda = (f"📋 {nome} — conta {p['conta']}\n"
+               f"Parcelas: {r.total_parcelas or '?'} · pagas: {r.pagas if r.pagas is not None else '?'}\n"
+               f"Em aberto até {fmt_data(fim_do_mes(hoje))}: {abertas}")
+    if r.print_tabela:
+        try:
+            db.gravar_print(p["id"], r.print_tabela)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Print não gravado: %s", e)
+        nome_png = f"Parcelas {nome[:40]} {hoje:%d-%m-%Y}.png".replace("/", "-")
+        aviso.imagem(r.print_tabela, nome_png, legenda)
+        enviar_ao_avulso(p, lambda num: aviso.imagem_para(num, r.print_tabela, nome_png, legenda))
+    else:
+        aviso.texto(legenda)
+
+    saida = []
+    for emissao in r.emissoes:
+        try:
+            saida.append(processar(p, emissao))
+        except Exception as e:  # noqa: BLE001
+            log.exception("Falha ao gravar a parcela %s de %s", emissao.prestacao, nome)
+            saida.append(("❌", nome, f"parcela {emissao.prestacao}: {str(e)[:200]}"))
+    for prest, msg in r.falhas:
+        saida.append(("❌", nome, f"parcela {prest}: {msg}"))
+    if not r.em_aberto:
+        db.marcar_busca(p["id"], "ok", "Nenhuma parcela em aberto até o fim do mês (veja o print).")
+        saida.append(("✅", nome, "nenhuma parcela em aberto até o fim do mês"))
+    elif r.falhas and not r.emissoes:
+        db.marcar_busca(p["id"], "erro", f"{len(r.falhas)} parcela(s) não emitida(s): {r.falhas[0][1]}"[:300])
+    else:
+        db.marcar_busca(p["id"], "ok", f"{len(r.emissoes)} de {len(r.em_aberto)} parcela(s) em aberto emitida(s)"
+                        + (f"; {len(r.falhas)} com erro" if r.falhas else ""))
+    return saida
 
 
 def linha_parcmei(lista: list[dict]) -> str:

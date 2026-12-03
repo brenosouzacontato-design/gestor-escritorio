@@ -102,3 +102,29 @@ def documento(conteudo: bytes, nome_arquivo: str, legenda: str = "") -> None:
         "media": base64.b64encode(conteudo).decode(),
     }))
     _tg("sendDocument", {"caption": legenda}, files={"document": (nome_arquivo, conteudo, "application/pdf")})
+
+
+def imagem(conteudo: bytes, nome_arquivo: str, legenda: str = "") -> None:
+    """Print (PNG) para os números do escritório."""
+    _evo("/message/sendMedia", _corpo_documento({
+        "mediatype": "image", "mimetype": "image/png", "fileName": nome_arquivo, "caption": legenda,
+        "media": base64.b64encode(conteudo).decode(),
+    }))
+    _tg("sendPhoto", {"caption": legenda}, files={"photo": (nome_arquivo, conteudo, "image/png")})
+
+
+def imagem_para(numero: str, conteudo: bytes, nome_arquivo: str, legenda: str = "") -> str | None:
+    """Print (PNG) para um número/grupo qualquer. None se foi, ou o erro."""
+    if not EVO_KEY:
+        return "EVOLUTION_API_KEY não configurada."
+    try:
+        r = requests.post(f"{EVO_URL}/message/sendMedia/{EVO_INST}", headers={"apikey": EVO_KEY}, timeout=60, json={
+            "number": numero, **_corpo_documento({
+                "mediatype": "image", "mimetype": "image/png", "fileName": nome_arquivo, "caption": legenda,
+                "media": base64.b64encode(conteudo).decode(),
+            })})
+        if r.status_code >= 400:
+            return f"WhatsApp recusou ({r.status_code}): {r.text[:200]}"
+        return None
+    except requests.RequestException as e:
+        return str(e)

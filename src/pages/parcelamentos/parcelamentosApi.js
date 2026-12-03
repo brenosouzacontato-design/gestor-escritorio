@@ -18,6 +18,7 @@ import { lerGuiaParcelamento } from './leitorGuiaParcelamento';
 import { perguntarAvisoPainel } from '../../lib/avisoPainelFila';
 import {
   ORIGENS, sugerirCliente, acharOuCriarParcelamento, acharObrigacaoParcelamento, camposGuiaParcelamento, criarTarefaParcelamento,
+  criarObrigacoesParcelamento,
 } from '../../lib/guiaParcelamento';
 
 export { ORIGENS, sugerirCliente };
@@ -38,7 +39,7 @@ export async function listarParcelamentos() {
   if (ids.length) {
     const { data: docs, error: errDocs } = await supabase
       .from('documentos')
-      .select('id, parcelamento_id, nome_arquivo, storage_path, valor_guia, vencimento_guia, parcela_numero, pago_em, obrigacao_id, created_at')
+      .select('id, parcelamento_id, nome_arquivo, storage_path, valor_guia, vencimento_guia, parcela_numero, pago_em, obrigacao_id, created_at, entregue_em, entrega_destino, entrega_erro')
       .in('parcelamento_id', ids)
       .order('vencimento_guia', { ascending: false, nullsFirst: false });
     if (errDocs) throw errDocs;
@@ -49,6 +50,8 @@ export async function listarParcelamentos() {
   return (data || []).map((p) => ({ ...p, guias: porParc[p.id] || [] }));
 }
 
+export { enviarGuia } from '../entregas/entregasApi';
+
 export async function urlDaGuia(storagePath) {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(storagePath, 60 * 10);
   if (error) throw error;
@@ -56,11 +59,14 @@ export async function urlDaGuia(storagePath) {
 }
 
 // Liga um parcelamento avulso (e as guias dele) a uma empresa cadastrada.
+// Já cria as obrigações das parcelas que faltam (devolve quantas).
 export async function vincularEmpresa(parcelamentoId, clienteId) {
   await atualizarParcelamento(parcelamentoId, { cliente_id: clienteId });
   const { error } = await supabase.from('documentos').update({ cliente_id: clienteId })
     .eq('parcelamento_id', parcelamentoId).is('cliente_id', null);
   if (error) throw error;
+  const { data: parc } = await supabase.from('parcelamentos').select('*').eq('id', parcelamentoId).maybeSingle();
+  return parc ? criarObrigacoesParcelamento(supabase, parc, clienteId) : { criadas: 0 };
 }
 
 export async function atualizarParcelamento(id, patch) {
@@ -75,12 +81,19 @@ export async function atualizarParcelamento(id, patch) {
 
 // O robô olha a fila a cada minuto (deploy/robo-parcelamentos/robo.py).
 // Schema: supabase-schema-parcelamentos-buscar-agora.sql.
-export async function solicitarBusca(ids) {
+// modo 'todas': o robô tira o print da tabela de parcelas e emite todas as
+// que estão em aberto até o fim do mês (vencidas e a do mês), não só a próxima.
+export async function solicitarBusca(ids, modo = null) {
+  const patch = { busca_solicitada_em: new Date().toISOString() };
+  if (modo) patch.busca_modo = modo;
   const { error } = await supabase
     .from('parcelamentos')
-    .update({ busca_solicitada_em: new Date().toISOString() })
+    .update(patch)
     .in('id', ids);
   if (!error) return;
+  if (/busca_modo/.test(error.message || '')) {
+    throw new Error('rode o supabase-schema-parcelamentos-obrigacoes.sql no Supabase.');
+  }
   if (/busca_solicitada_em/.test(error.message || '')) {
     throw new Error('rode o supabase-schema-parcelamentos-buscar-agora.sql no Supabase.');
   }
@@ -89,6 +102,7 @@ export async function solicitarBusca(ids) {
 
 export async function cancelarBusca(id) {
   await atualizarParcelamento(id, { busca_solicitada_em: null });
+  await atualizarParcelamento(id, { busca_modo: null }).catch(() => {});
 }
 
 // Esperando o robô pegar, ou com o robô trabalhando nele. O limite de 2h
@@ -137,6 +151,8 @@ export async function salvarGuia(item) {
   const parcelamento = await acharOuCriarParcelamento(supabase, dados, clienteId);
   // parcelamento novo de uma empresa: tarefa dela para acompanhar as parcelas
   const tarefa = parcelamento.criado ? await criarTarefaParcelamento(supabase, dados, clienteId) : null;
+  // e as obrigações das parcelas que faltam, uma por mês (antes de ligar a guia à obrigação)
+  const obrigacoes = parcelamento.criado ? await criarObrigacoesParcelamento(supabase, parcelamento, clienteId) : { criadas: 0 };
 
   const path = `parcelamentos/${crypto.randomUUID()}.pdf`;
   const { error: errUp } = await supabase.storage.from(BUCKET).upload(path, arquivo, { contentType: 'application/pdf' });
@@ -160,5 +176,5 @@ export async function salvarGuia(item) {
   }
   // guia nova: pergunta se avisa o cliente no WhatsApp
   perguntarAvisoPainel(clienteId);
-  return { parcelamentoId: parcelamento.id, ligadaObrigacao: !!obrigacaoId, tarefaCriada: !!tarefa };
+  return { parcelamentoId: parcelamento.id, ligadaObrigacao: !!obrigacaoId, tarefaCriada: !!tarefa, obrigacoesCriadas: obrigacoes.criadas, erroObrigacoes: obrigacoes.erro };
 }

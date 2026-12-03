@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   LayoutDashboardIcon, SparklesIcon, AppWindowIcon, ClipboardCheckIcon, CheckSquareIcon, CalendarDaysIcon, BellIcon,
   UsersIcon, TargetIcon, SunIcon, PaperclipIcon, MonitorIcon, CircleDollarSignIcon, BanknoteIcon, CalculatorIcon, RefreshCwIcon,
-  ReceiptIcon, FileSignatureIcon, LayersIcon, FileBadgeIcon, ShieldCheckIcon, ChevronDownIcon, SearchIcon, MenuIcon, XIcon, SendIcon, ReceiptTextIcon, BadgeCheckIcon, UserPlusIcon, Building2Icon, MessagesSquareIcon, AlarmClockIcon,
+  ReceiptIcon, FileSignatureIcon, LayersIcon, FileBadgeIcon, ShieldCheckIcon, ChevronDownIcon, SearchIcon, MenuIcon, XIcon, SendIcon, ReceiptTextIcon, BadgeCheckIcon, UserPlusIcon, Building2Icon, MessagesSquareIcon, AlarmClockIcon, LayoutGridIcon,
 }  from 'lucide-react'
 import { useStore } from '../store'
 
@@ -15,6 +15,7 @@ export const GRUPOS = [
   { id: 'rotina', nome: 'Rotina', direto: true, itens: [
     { id: 'hoje',       label: 'Hoje',         desc: 'Pendências do dia (tablet)',    Icon: SunIcon },
     { id: 'empresas',   label: 'Fechamento',   desc: 'Obrigações do mês por empresa', Icon: ClipboardCheckIcon },
+    { id: 'grade',      label: 'Grade',        desc: 'Cadastrar obrigações por empresa e mês', Icon: LayoutGridIcon },
     { id: 'entregas',   label: 'Entregas',     desc: 'Entregar guias e ver se o cliente abriu', Icon: SendIcon },
     { id: 'tarefas',    label: 'Tarefas',      desc: 'Independentes do fechamento',   Icon: CheckSquareIcon },
     { id: 'agenda',     label: 'Agenda',       desc: 'Reuniões e lembretes',          Icon: CalendarDaysIcon },

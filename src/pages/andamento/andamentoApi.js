@@ -588,3 +588,74 @@ export async function listarTarefasComData(clienteIds) {
   if (error) throw error;
   return data;
 }
+
+// ---------- GRADE DE OBRIGAÇÕES (empresas × meses) ----------
+// Ver src/lib/gradeObrigacoes.js e src/pages/grade/GradeObrigacoesPage.jsx.
+
+// Lê tudo em páginas de 1000 (o Supabase corta a resposta em 1000 linhas).
+async function lerTudo(montar) {
+  const saida = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await montar().range(de, de + 999);
+    if (error) throw error;
+    saida.push(...(data || []));
+    if (!data || data.length < 1000) return saida;
+  }
+}
+
+// Obrigações (com tipo) e exclusões das empresas nas competências pedidas.
+export async function carregarDadosGrade(competencias) {
+  const [obrigacoes, excluidos] = await Promise.all([
+    lerTudo(() => supabase.from('obrigacoes')
+      .select('id, cliente_id, tipo_obrigacao_id, competencia, status, titulo')
+      .not('tipo_obrigacao_id', 'is', null)
+      .in('competencia', competencias)
+      .order('id')),
+    lerTudo(() => supabase.from('cliente_tipos_obrigacao_excluidos').select('cliente_id, tipo_obrigacao_id').order('cliente_id')),
+  ]);
+  return { obrigacoes, excluidos };
+}
+
+// Cria as obrigações escolhidas na grade. itens: [{ clienteId, tipo, competencia }]
+// (tipo = linha de tipos_obrigacao). Quem já existe como "não aplica" é
+// reativado; quem já existe de outro jeito é pulado. Seis ao mesmo tempo.
+export async function gerarObrigacoesGrade(itens, onProgresso = null) {
+  if (!itens.length) return { criadas: 0, reativadas: 0, erros: [] };
+  const comps = [...new Set(itens.map((i) => i.competencia))];
+  const existentes = await lerTudo(() => supabase.from('obrigacoes')
+    .select('id, cliente_id, tipo_obrigacao_id, competencia, status')
+    .in('competencia', comps)
+    .in('tipo_obrigacao_id', [...new Set(itens.map((i) => i.tipo.id))])
+    .order('id'));
+  const porChave = new Map(existentes.map((o) => [`${o.cliente_id}|${o.tipo_obrigacao_id}|${o.competencia}`, o]));
+
+  let criadas = 0, reativadas = 0, feitas = 0, proxima = 0;
+  const erros = [];
+  const trabalhador = async () => {
+    while (proxima < itens.length) {
+      const { clienteId, tipo, competencia } = itens[proxima++];
+      const vencimentoUnico = tipo.dia_vencimento
+        ? calcularVencimento(competencia, tipo.mes_vencimento || 'mesmo', tipo.dia_vencimento) : null;
+      try {
+        const ja = porChave.get(`${clienteId}|${tipo.id}|${competencia}`);
+        if (ja && ja.status === 'nao_aplica') {
+          const { error } = await supabase.from('obrigacoes').update({ status: 'pendente', vencimento: vencimentoUnico }).eq('id', ja.id);
+          if (error) throw error;
+          reativadas++;
+        } else if (!ja) {
+          await criarObrigacaoComEtapas({
+            clienteId, tipoObrigacaoId: tipo.id, departamentoId: tipo.departamento_id, titulo: tipo.nome,
+            competencia, dataInicio: primeiroDiaCompetencia(competencia), vencimentoUnico,
+          });
+          criadas++;
+        }
+      } catch (e) {
+        erros.push({ clienteId, competencia, tipoId: tipo.id, msg: `${tipo.nome} ${competencia}: ${e.message}` });
+      }
+      feitas++;
+      if (onProgresso) onProgresso(feitas, itens.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, itens.length) }, trabalhador));
+  return { criadas, reativadas, erros };
+}
