@@ -265,14 +265,23 @@ export function mesesDasParcelas({ inicio, parcela, total, dia }) {
   return saida;
 }
 
+// Nomes aceitos do tipo de obrigação, em ordem de preferência
+export const TIPOS_OBRIGACAO_PARCELAMENTO = {
+  PARCMEI: ['PARCELAMENTO MEI'],
+  PGFN: ['Parcelamento Divida ativa', 'PARCELAMENTO PGFN'],
+};
+
 export async function criarObrigacoesParcelamento(supabase, parcelamento, clienteId) {
   try {
     if (!clienteId) return { criadas: 0 };
-    const nomeTipo = ORIGENS[parcelamento.origem]?.tipoDocumento;
-    if (!nomeTipo) return { criadas: 0 };
-    const { data: tipo, error: errTipo } = await supabase.from('tipos_obrigacao')
-      .select('id, nome, departamento_id').ilike('nome', nomeTipo).eq('ativo', true).limit(1).maybeSingle();
+    const nomes = TIPOS_OBRIGACAO_PARCELAMENTO[parcelamento.origem];
+    if (!nomes) return { criadas: 0 };
+    const nomeTipo = nomes[0];
+    // o primeiro nome que existir no cadastro (o escritório já tinha "Parcelamento Divida ativa")
+    const { data: candidatos, error: errTipo } = await supabase.from('tipos_obrigacao')
+      .select('id, nome, departamento_id').eq('ativo', true).or(nomes.map((n) => `nome.ilike."${n}"`).join(','));
     if (errTipo) throw errTipo;
+    const tipo = nomes.map((n) => (candidatos || []).find((t) => t.nome.toUpperCase() === n.toUpperCase())).find(Boolean);
     if (!tipo) return { criadas: 0, erro: `Tipo de obrigação "${nomeTipo}" não cadastrado (rode supabase-schema-parcelamentos-obrigacoes.sql).` };
 
     const meses = mesesDasParcelas({

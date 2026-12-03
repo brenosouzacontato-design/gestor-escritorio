@@ -1,7 +1,8 @@
 -- ============================================================
 -- PARCELAMENTOS: OBRIGAÇÕES DAS PARCELAS, WHATSAPP DO AVULSO E
 -- BUSCA DE TODAS AS GUIAS EM ABERTO
---  1) Tipos "PARCELAMENTO MEI" e "PARCELAMENTO PGFN" (uma etapa "Concluir"):
+--  1) Tipos "PARCELAMENTO MEI" e "PARCELAMENTO PGFN" (este só se não houver
+--     "Parcelamento Divida ativa"; uma etapa "Concluir"):
 --     cadastrar um parcelamento de empresa cria uma obrigação por mês até a
 --     última parcela (src/lib/guiaParcelamento.js → criarObrigacoesParcelamento).
 --  2) parcelamentos.whatsapp_envio: número para mandar as guias do avulso
@@ -20,15 +21,18 @@ cross join (values
   ('PARCELAMENTO PGFN', 'Parcela da dívida ativa (PGFN/SISPAR) — criada pelo cadastro do parcelamento')
 ) as n(nome, descricao)
 where d.nome = 'Fiscal'
-  and not exists (select 1 from tipos_obrigacao t where upper(t.nome) = n.nome);
+  and not exists (select 1 from tipos_obrigacao t where upper(t.nome) = n.nome)
+  -- para o PGFN serve também o tipo que o escritório já tinha
+  and not (n.nome = 'PARCELAMENTO PGFN'
+           and exists (select 1 from tipos_obrigacao t where upper(t.nome) = 'PARCELAMENTO DIVIDA ATIVA'));
 
 insert into etapas_template (tipo_obrigacao_id, nome, ordem, prazo_dias_relativo)
 select t.id, 'Concluir', 1, 0
 from tipos_obrigacao t
-where upper(t.nome) in ('PARCELAMENTO MEI', 'PARCELAMENTO PGFN')
+where upper(t.nome) in ('PARCELAMENTO MEI', 'PARCELAMENTO PGFN', 'PARCELAMENTO DIVIDA ATIVA')
   and not exists (select 1 from etapas_template e where e.tipo_obrigacao_id = t.id);
 
-update tipos_obrigacao set eh_imposto = true where upper(nome) in ('PARCELAMENTO MEI', 'PARCELAMENTO PGFN');
+update tipos_obrigacao set eh_imposto = true where upper(nome) in ('PARCELAMENTO MEI', 'PARCELAMENTO PGFN', 'PARCELAMENTO DIVIDA ATIVA');
 
 alter table parcelamentos
   add column if not exists whatsapp_envio text,

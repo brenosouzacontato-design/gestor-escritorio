@@ -31,18 +31,24 @@ function legenda(cliente, competencia, guia) {
 }
 
 // Obrigação "RECALCULO PGDAS" da competência: cria (concluída) ou, se já
-// houver uma (índice único cliente+tipo+competência), só registra no histórico.
+// houver uma (índice único cliente+tipo+competência; o tipo pode ser recorrente
+// e já ter sido gerado no mês), conclui a que estiver em aberto e registra no histórico.
 async function obrigacaoRecalculo(sb, { cliente, competencia, dataConsolidacao, quem, total }) {
-  const tipo = await ok(sb.from('tipos_obrigacao').select('id, nome, departamento_id').ilike('nome', NOME_TIPO).limit(1).maybeSingle())
+  const tipo = await ok(sb.from('tipos_obrigacao').select('id, nome, departamento_id').ilike('nome', NOME_TIPO).eq('ativo', true).limit(1).maybeSingle())
   if (!tipo) throw new ErroHttp(500, 'Rode supabase-schema-recalculo-guias.sql no Supabase (falta o tipo RECALCULO PGDAS).')
   const descricao = `Guia recalculada para pagamento em ${dataBr(dataConsolidacao)}${total != null ? ` (${moeda(total)})` : ''}`
-  const ja = await ok(sb.from('obrigacoes').select('id').eq('cliente_id', cliente.id)
+  const data = hoje()
+  const ja = await ok(sb.from('obrigacoes').select('id, status').eq('cliente_id', cliente.id)
     .eq('tipo_obrigacao_id', tipo.id).eq('competencia', competencia).limit(1).maybeSingle())
   if (ja) {
-    await ok(sb.from('historico_obrigacao').insert({ obrigacao_id: ja.id, descricao: `Novo recálculo — ${descricao}`, autor: quem }))
+    if (ja.status !== 'concluido') {
+      await ok(sb.from('obrigacoes').update({ status: 'concluido', data_conclusao: data }).eq('id', ja.id))
+      await ok(sb.from('etapas_obrigacao').update({ status: 'concluido', data_conclusao: data, responsavel: quem })
+        .eq('obrigacao_id', ja.id).neq('status', 'concluido'))
+    }
+    await ok(sb.from('historico_obrigacao').insert({ obrigacao_id: ja.id, descricao: `${ja.status === 'concluido' ? 'Novo recálculo' : 'Recálculo feito'} — ${descricao}`, autor: quem }))
     return ja.id
   }
-  const data = hoje()
   const [o] = await ok(sb.from('obrigacoes').insert({
     cliente_id: cliente.id, tipo: tipo.nome, titulo: tipo.nome, competencia,
     tipo_obrigacao_id: tipo.id, departamento_id: tipo.departamento_id,
