@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { PlusIcon, XIcon, CheckCircleIcon, ClockIcon, AlertCircleIcon, MinusCircleIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, ListIcon, LayoutGridIcon, Rows3Icon, ClipboardListIcon, ActivityIcon, BarChart3Icon, Share2Icon, EyeIcon, CheckSquareIcon, FileIcon, DownloadIcon, PencilIcon, FileTextIcon, GripVerticalIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, Building2Icon, AlertTriangleIcon, HourglassIcon, PackageCheckIcon, InboxIcon, CircleDashedIcon, BriefcaseIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon } from 'lucide-react'
+import { PlusIcon, XIcon, CheckCircleIcon, ClockIcon, AlertCircleIcon, MinusCircleIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, ListIcon, LayoutGridIcon, Rows3Icon, ClipboardListIcon, ActivityIcon, BarChart3Icon, Share2Icon, EyeIcon, CheckSquareIcon, FileIcon, DownloadIcon, PencilIcon, FileTextIcon, GripVerticalIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, Building2Icon, AlertTriangleIcon, HourglassIcon, PackageCheckIcon, InboxIcon, CircleDashedIcon, BriefcaseIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon, CalculatorIcon } from 'lucide-react'
 import { useStore } from '../store'
 import { DeptChip, PriDot, fmtDate, isOverdue, useToast } from '../components/shared'
 import { supabase } from '../lib/supabase'
@@ -21,6 +21,7 @@ import SugestoesObrigacoes, { regimeSigla } from './assessor/SugestoesObrigacoes
 import { listarLembretesPorItens } from './andamento/lembretesApi'
 import TrackerFechamento from './fechamento/TrackerFechamento'
 import GuiasEmailOneflow from './fechamento/GuiasEmailOneflow'
+import { ModalRecalcularGuia, podeRecalcular } from './integra/RecalculoGuia'
 
 // Casamento histórico tipo-texto → departamento, só pra competências
 // anteriores à adoção do modelo novo (departamento_id em obrigacoes, ver
@@ -632,6 +633,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
   }
 
   // Observação de uma obrigação/tarefa (💬 do card)
+  const [recalcAlvo, setRecalcAlvo] = useState(null) // obrigação PGDAS em aberto
   const [obsAlvo, setObsAlvo] = useState(null) // { tipo: 'obrigacao' | 'tarefa', item }
   const salvarObservacao = async (texto) => {
     const tabela = obsAlvo.tipo === 'obrigacao' ? 'obrigacoes' : 'tarefas'
@@ -1719,9 +1721,17 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
                         borderLeft: vencendo ? `3px solid ${COR_VENCENDO}` : '1px solid var(--border)', borderRadius:8, padding:'10px 12px' }}>
                         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:6, marginBottom: (o.vencimento || o.responsavel) ? 6 : 0 }}>
                           <span style={{ fontSize:12, fontWeight:500, color:'var(--text1)' }}>{o.titulo || o.tipo}</span>
+                          {podeRecalcular(o) && (
+                            <button onClick={() => setRecalcAlvo(o)} title="Recalcular guia (Integra Contador) e enviar ao cliente"
+                              style={{ background:'none', border:'none', cursor:'pointer', padding:2, flexShrink:0, marginLeft:'auto', color:'var(--text3)' }}
+                              onMouseEnter={e => { e.currentTarget.style.color = 'var(--accent)' }}
+                              onMouseLeave={e => { e.currentTarget.style.color = 'var(--text3)' }}>
+                              <CalculatorIcon size={13} />
+                            </button>
+                          )}
                           <button onClick={() => setObsAlvo({ tipo: 'obrigacao', item: o })}
                             title={o.observacao ? `Observação: ${o.observacao}` : 'Escrever observação'}
-                            style={{ background:'none', border:'none', cursor:'pointer', padding:2, flexShrink:0, marginLeft:'auto',
+                            style={{ background:'none', border:'none', cursor:'pointer', padding:2, flexShrink:0, marginLeft: podeRecalcular(o) ? 0 : 'auto',
                               color: o.observacao ? 'var(--text1)' : 'var(--text3)' }}>
                             <MessageSquareIcon size={13} />
                           </button>
@@ -1897,6 +1907,11 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
             </div>
           </div>
         </div>
+      )}
+
+      {recalcAlvo && (
+        <ModalRecalcularGuia obrigacao={recalcAlvo} cliente={clientes.find(c => c.id === recalcAlvo.cliente_id)}
+          onClose={() => setRecalcAlvo(null)} onFeito={() => fetchObrigacoes()} />
       )}
 
       {/* Modal nova obrigação (modelo novo: departamentos/tipos_obrigacao) */}

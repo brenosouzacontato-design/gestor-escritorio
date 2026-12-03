@@ -18,6 +18,9 @@
 //   POST { acao: 'historico', cliente_id? }                   → { guias, consumo_mes }
 //   POST { acao: 'arquivo', id }                              → { url }   (link assinado, 10 min)
 //   POST { acao: 'enviar_documentos', id }                    → { documento_id }  (vai para Documentos do cliente)
+//   POST { acao: 'recalcular_das', cliente_id, competencia, data_consolidacao, obrigacao_id?, enviar_whatsapp, whatsapp? }
+//        → { guia, url, recalculo, whatsapp }  (recálculo a partir da obrigação PGDAS; ver lib/serpro/recalculo.js)
+//   POST { acao: 'recalculos', de?, ate? }                    → { empresas, recalculos }  (relatório para cobrar)
 
 const { createClient } = require('@supabase/supabase-js')
 const { exigirEscritorio, usuarioEscritorio } = require('./lib/autenticacao')
@@ -26,6 +29,7 @@ const { cifrar } = require('./lib/nfse/cofre')
 const { ErroIntegra } = require('./lib/serpro/integraContador')
 const s = require('./lib/serpro/servicos')
 const em = require('./lib/serpro/emissao')
+const { recalcularDas, relatorioRecalculos } = require('./lib/serpro/recalculo')
 
 const { ErroHttp, ambiente, uuid, ok, empresa, certificado, chamar, link } = em
 
@@ -113,6 +117,14 @@ async function executar(p, event, sb) {
 
     case 'enviar_documentos':
       return { documento_id: await em.enviarParaDocumentos(sb, p.id) }
+
+    case 'recalcular_das': {
+      const { guia, url, recalculo, whatsapp } = await recalcularDas(sb, p, await quem(event))
+      return { guia, url, recalculo, whatsapp }
+    }
+
+    case 'recalculos':
+      return relatorioRecalculos(sb, { de: p.de, ate: p.ate })
 
     default:
       throw new ErroHttp(400, 'Ação desconhecida')

@@ -4,6 +4,7 @@ import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
 import { cabecalhosFunctions } from '../../lib/supabase'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
+import { RelatorioRecalculos } from './RecalculoGuia'
 
 // Integra Contador (API oficial do SERPRO): recálculo de DARF (Sicalc), DAS do Simples (PGDAS-D) e
 // DAS das parcelas dos parcelamentos do Simples/MEI. Servidor: netlify/functions/integra-contador.js.
@@ -337,6 +338,7 @@ export default function IntegraContadorPage() {
       </div>
 
       <Historico versao={versao} />
+      <RelatorioRecalculos />
     </div>
   )
 }
