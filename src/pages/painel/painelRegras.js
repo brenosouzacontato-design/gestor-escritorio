@@ -251,3 +251,29 @@ export function guiaSaiDaLista(g) {
   if (g.paga || g.anexo) return false;
   return !!g.concluida && g.dias != null && g.dias < 0;
 }
+
+// Anexos de obrigação → { [obrigacao_id]: principal } para o painel. Uma
+// obrigação pode ter vários (guia recalculada, comprovante, declaração,
+// recibo, holerite…):
+//  - fora do painel: os marcados 'oculto' (documentos que o escritório não
+//    mandou para o cliente — supabase-schema-painel-exibicao.sql);
+//  - principal: a guia paga, se alguma foi paga (senão a paga "sumia" atrás
+//    de outro anexo e voltava a aparecer em aberto); depois a guia mais
+//    recente; um documento só 'visivel' (declaração, recibo) só é o principal
+//    quando não há guia;
+//  - `arquivos`: todos os que ficam no painel, do mais antigo pro mais novo —
+//    com mais de um, o painel oferece cada um pelo nome do arquivo.
+// docs: documentos confirmados, em ordem de created_at.
+export function anexosPorObrigacao(docs) {
+  const peso = (d) => (d.pago_em ? 2 : 0) + (d.painel_exibicao === 'visivel' ? 0 : 1);
+  const porObrigacao = {};
+  const todos = {};
+  for (const d of docs || []) {
+    if (d.painel_exibicao === 'oculto') continue;
+    (todos[d.obrigacao_id] ||= []).push(d);
+    const atual = porObrigacao[d.obrigacao_id];
+    if (!atual || peso(d) >= peso(atual)) porObrigacao[d.obrigacao_id] = d;
+  }
+  for (const [id, principal] of Object.entries(porObrigacao)) principal.arquivos = todos[id];
+  return porObrigacao;
+}

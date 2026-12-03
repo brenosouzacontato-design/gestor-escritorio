@@ -8,8 +8,12 @@
 // O CNPJ e a competência saem do nome do arquivo do OneFlow, ex.:
 //   folha_de_pagamento_mensal_11-2026_11-2026_49096629000176.pdf
 //   dctf_web_-_guia_de_recolhimento_11-2026_60544208000101.pdf
+//   pgdas_-_guia_de_recolhimento_11-2026_49096629000176.pdf (e-mail do Simples)
 // Cada arquivo vira um documento confirmado e vinculado à obrigação da
 // competência; os que são guia dão baixa (status 'concluido').
+// Painel do cliente: só a guia aparece sozinha (painel_exibicao 'guia'); os
+// demais (declaração, recibos, folha...) entram 'oculto' e o escritório
+// decide se vão para o painel (supabase-schema-painel-exibicao.sql).
 // Idempotente: o mesmo arquivo (mesmo nome, mesmo cliente) não entra duas vezes.
 
 const crypto = require('crypto')
@@ -18,7 +22,18 @@ const BUCKET = 'documentos'
 
 // Tipo do arquivo do OneFlow → qual obrigação do Gestor recebe a baixa.
 // `baixa: false` = anexa à obrigação mas não conclui (relatório auxiliar).
+// `excluir` = obrigações que casam com `obrigacao` mas não são a certa.
+// `declaracao` = PDF que alimenta o painel (faturamento, RBT12, DAS): 1 é o
+// preferido, 2 só se o e-mail não trouxe o 1.
+const PGDAS = /pgdas|\bdas\b/i
+const NAO_PGDAS = /parcel|mei/i
 const REGRAS = [
+  // e-mail "Guia do Simples Nacional": antes das outras (o recibo do PGDAS não é recibo da folha)
+  { re: /pgdas.*guia|guia.*simples/i,              obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Guia do DAS (Simples Nacional)', baixa: true },
+  { re: /pgdas.*recibo/i,                          obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Recibo do PGDAS-D',              baixa: false },
+  { re: /pgdas.*declara/i,                         obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Declaração do PGDAS-D',          baixa: false, declaracao: 1 },
+  { re: /pgdas.*extrato/i,                         obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Extrato do PGDAS-D',             baixa: false, declaracao: 2 },
+  { re: /detalhamento.*simples/i,                  obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Detalhamento do cálculo do Simples', baixa: false },
   { re: /dctf|darf|inss/i,                         obrigacao: /dctf|inss/i,              rotulo: 'DCTFWeb / DARF INSS', baixa: true },
   { re: /fgts|gfd|guia_do_fgts/i,                  obrigacao: /fgts/i,                   rotulo: 'FGTS',                baixa: true },
   { re: /esocial|s-?1299|recibo_de_entrega/i,      obrigacao: /e-?social/i,              rotulo: 'eSocial',             baixa: true },
@@ -32,6 +47,13 @@ const REGRAS = [
 const IGNORAR = /emprestimos|credito_do_trabalhador|pensao_aliment/i
 
 const soDigitos = (s) => String(s || '').replace(/\D/g, '')
+
+// Guia a pagar (vai sozinha para o painel do cliente) × demais documentos.
+const ehGuia = (nome) => /guia|darf/i.test(String(nome || ''))
+const exibicaoNoPainel = (nome) => (ehGuia(nome) ? 'guia' : 'oculto')
+
+// Coluna que ainda não existe no banco (SQL não rodado).
+const colunaAusente = (error, coluna) => !!error && (['42703', 'PGRST204'].includes(error.code) || new RegExp(coluna).test(error.message || ''))
 
 function lerNome(nome) {
   const cnpj = (String(nome).match(/(\d{14})(?=\D*$)/) || [])[1] || null
@@ -47,14 +69,14 @@ async function acharCliente(supabase, cnpj) {
 
 // Todas as obrigações da competência que casam com o padrão (ex.: a guia da
 // DCTFWeb baixa "DCTFWeb" e "INSS Mensal"). Recálculo nunca entra.
-async function acharObrigacoes(supabase, clienteId, competencia, padrao) {
+async function acharObrigacoes(supabase, clienteId, competencia, padrao, excluir = null) {
   const { data, error } = await supabase.from('obrigacoes')
     .select('id, titulo, tipo, status, competencia')
     .eq('cliente_id', clienteId).eq('competencia', competencia)
   if (error) throw error
   return (data || []).filter((o) => {
     const t = `${o.titulo || ''} ${o.tipo || ''}`
-    return padrao.test(t) && !/rec[aá]lculo/i.test(t)
+    return padrao.test(t) && !/rec[aá]lculo/i.test(t) && !(excluir && excluir.test(t))
   })
 }
 
@@ -85,7 +107,9 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
       if (!cliente) { resultados.push({ ...r, status: 'sem_cliente', motivo: `CNPJ ${cnpj || '?'} não cadastrado no Gestor` }); continue }
       r.cliente = cliente.nome
 
-      const obrigs = competencia ? await acharObrigacoes(supabase, cliente.id, competencia, regra.obrigacao) : []
+      r.clienteId = cliente.id
+      if (regra.declaracao) r.declaracao = regra.declaracao
+      const obrigs = competencia ? await acharObrigacoes(supabase, cliente.id, competencia, regra.obrigacao, regra.excluir) : []
       const obrig = obrigs[0] || null
       r.obrigacao = obrigs.length ? `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}` : null
 
@@ -110,7 +134,8 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
       if (up.error) throw up.error
 
       const agora = new Date().toISOString()
-      const { error: errDoc } = await supabase.from('documentos').insert({
+      const exibicao = exibicaoNoPainel(nome)
+      const linha = {
         cliente_id: cliente.id,
         nome_arquivo: nome,
         storage_path: path,
@@ -121,11 +146,22 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
         status: obrig ? 'confirmado' : 'sem_match',
         confirmado_em: obrig ? agora : null,
         observacao_ia: `Importado do e-mail do OneFlow (Gmail ${emailId || ''})`.trim(),
-      })
+        painel_exibicao: exibicao,
+      }
+      const inserir = (l) => supabase.from('documentos').insert(l).select('id').single()
+      let { data: novo, error: errDoc } = await inserir(linha)
+      let comExibicao = true
+      if (colunaAusente(errDoc, 'painel_exibicao')) { // banco sem o SQL do painel: segue como antes
+        const { painel_exibicao: _, ...semColuna } = linha
+        comExibicao = false
+        ;({ data: novo, error: errDoc } = await inserir(semColuna))
+      }
       if (errDoc) {
         await supabase.storage.from(BUCKET).remove([path]).catch(() => {})
         throw errDoc
       }
+      r.documentoId = novo?.id || null
+      r.exibicao = comExibicao ? exibicao : null
 
       if (!obrig) {
         resultados.push({ ...r, status: 'sem_obrigacao', motivo: `sem obrigação "${regra.rotulo}" em ${competencia} — ficou em Documentos › A revisar` })
@@ -139,44 +175,21 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
   return resultados
 }
 
-// ---------- Guia do Simples Nacional ----------
-// Os PDFs do PGDAS não trazem o CNPJ no nome de forma confiável e a baixa do
-// PGDAS já é feita pela "Declaração do Simples". Aqui só conferimos se o PGDAS
-// da competência já está concluído no Gestor.
-
-function ehEmailSimples(assunto) {
-  return /simples\s+nacional|pgdas/i.test(String(assunto || ''))
-}
-
-// "Guia do Simples Nacional de 10/2026" + nomes dos anexos → { cnpj, competencia }
-function lerSimples(assunto, nomes) {
-  const m = String(assunto || '').match(/(\d{2})\/(\d{4})/)
-  let cnpj = null
-  for (const n of nomes || []) {
-    const d = (String(n).match(/(\d{14})(?=\D*$)/) || [])[1]
-    if (d) { cnpj = d; break }
+// Declarações do Simples importadas agora → as que vão para o painel: uma
+// por empresa e competência, a declaração (1) antes do extrato (2).
+// resultados: os de importarArquivos → [{ clienteId, documentoIds: [id...] }]
+function declaracoesParaPainel(resultados) {
+  const grupos = new Map()
+  for (const r of resultados || []) {
+    if (!r.declaracao || !r.documentoId || !r.clienteId) continue
+    const k = `${r.clienteId}|${lerNome(r.arquivo).competencia || ''}`
+    if (!grupos.has(k)) grupos.set(k, [])
+    grupos.get(k).push(r)
   }
-  return { cnpj, competencia: m ? `${m[1]}/${m[2]}` : null }
-}
-
-// → { status: 'simples_ok' | 'atencao', cliente, obrigacao, motivo }
-async function conferirSimples(supabase, { assunto, nomes, nomeEmpresa }) {
-  const { cnpj, competencia } = lerSimples(assunto, nomes)
-  let cliente = cnpj ? await acharCliente(supabase, cnpj) : null
-  if (!cliente && nomeEmpresa) {
-    const { data } = await supabase.from('clientes').select('id, nome, cnpj')
-    const alvo = String(nomeEmpresa).trim().toUpperCase()
-    cliente = (data || []).find((c) => String(c.nome || '').trim().toUpperCase() === alvo) || null
-  }
-  if (!cliente) return { status: 'atencao', motivo: `Guia do Simples ${competencia || ''}: empresa não encontrada no Gestor`.trim() }
-  if (!competencia) return { status: 'atencao', cliente: cliente.nome, motivo: 'Guia do Simples: competência não identificada no assunto' }
-  const obrigs = await acharObrigacoes(supabase, cliente.id, competencia, /pgdas|\bdas\b|simples/i)
-  if (!obrigs.length) return { status: 'atencao', cliente: cliente.nome, motivo: `sem obrigação PGDAS em ${competencia}` }
-  const abertas = obrigs.filter((o) => o.status !== 'concluido')
-  if (abertas.length) {
-    return { status: 'atencao', cliente: cliente.nome, obrigacao: `PGDAS ${competencia}`, motivo: `PGDAS ${competencia} ainda não está concluído — suba a declaração em Fechamento › Declaração do Simples` }
-  }
-  return { status: 'simples_ok', cliente: cliente.nome, obrigacao: `PGDAS ${competencia}` }
+  return [...grupos.values()].map((rs) => ({
+    clienteId: rs[0].clienteId,
+    documentoIds: rs.sort((a, b) => a.declaracao - b.declaracao).map((r) => r.documentoId),
+  }))
 }
 
 // Mensagens que trazem exatamente os mesmos arquivos (reenvio) → fica só a mais recente.
@@ -205,7 +218,7 @@ async function religarPendentes(supabase) {
       const regra = REGRAS.find((x) => x.re.test(nome))
       const { competencia } = lerNome(nome)
       if (!regra || !competencia) continue
-      const obrigs = await acharObrigacoes(supabase, d.cliente_id, competencia, regra.obrigacao)
+      const obrigs = await acharObrigacoes(supabase, d.cliente_id, competencia, regra.obrigacao, regra.excluir)
       if (!obrigs.length) continue
       r.obrigacao = `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}`
       const { error: errLiga } = await supabase.from('documentos')
@@ -225,7 +238,6 @@ async function religarPendentes(supabase) {
 const GRUPOS_RESUMO = [
   ['baixado', '✅ *Baixa dada*'],
   ['anexado_sem_baixa', '📎 *Só anexado*'],
-  ['simples_ok', '🧾 *Simples já entregue*'],
   ['ja_importado', '♻️ *Já estava importado*'],
   ['atencao', '⚠️ *Precisa de atenção*'],
 ]
@@ -252,10 +264,20 @@ function resumoWhatsapp(itens) {
       .map(([emp, descs]) => `• ${emp} — ${[...new Set(descs.filter(Boolean))].join('; ')}`).join('\n')
     partes.push(`${titulo} (${doGrupo.length})\n${corpo}`)
   }
+  const empresas = (painel) => [...new Set(linhas.filter((r) => r.painel === painel).map((r) => r.cliente))].sort()
+  if (empresas('carregando').length) {
+    partes.push(`📊 *Declaração do Simples indo para o painel*\n${empresas('carregando').map((c) => `• ${c}`).join('\n')}`)
+  }
+  if (empresas('falhou').length) {
+    partes.push(`⚠️ *Declaração não foi para o painel* (suba em Fechamento › Declaração do Simples)\n${empresas('falhou').map((c) => `• ${c}`).join('\n')}`)
+  }
   return partes.join('\n\n')
 }
 
 module.exports = {
+  ehGuia,
+  exibicaoNoPainel,
+  declaracoesParaPainel,
   resumoWhatsapp,
   religarPendentes,
   REGRAS,
@@ -263,7 +285,4 @@ module.exports = {
   IGNORAR,
   lerNome,
   importarArquivos,
-  ehEmailSimples,
-  lerSimples,
-  conferirSimples,
 }

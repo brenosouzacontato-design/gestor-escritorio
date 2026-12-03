@@ -11,10 +11,17 @@ e-mails direto do Gmail do escritório e:
    - Guia do FGTS → FGTS Digital
    - Folha de pagamento / 13º → Folha (ou Pró-labore)
    - recibos, líquidos e relatório do FGTS só são anexados;
-2. **Guia do Simples Nacional**: só confere se o PGDAS da competência já está
-   concluído (a baixa do PGDAS é pela Declaração do Simples). Se não estiver,
-   aparece em "Precisa de atenção" e o e-mail não é marcado;
-3. põe o marcador `Gestor/Importado` na conversa do Gmail, pra não importar de
+2. **Guia do Simples Nacional** (assunto "Guia do Simples Nacional de MM/AAAA"): os 5 PDFs
+   entram no PGDAS da competência. A guia de recolhimento dá a baixa; declaração, extrato,
+   recibo e detalhamento só são anexados. A **declaração** (ou, sem ela, o extrato) vai para
+   o painel do cliente — faturamento, RBT12, alíquota e DAS — lida pela IA em segundo plano
+   (`declaracao-simples-email-background.js`, mesma regra do upload em Declaração do Simples).
+   O resultado fica anotado no documento ("Painel: declaração 11/2026 carregada…");
+3. **Painel do cliente:** só as guias (`guia`/`darf` no nome) aparecem sozinhas. Os demais
+   (declaração, recibos, folha, líquidos…) entram fora do painel; para mandar um deles, marque
+   "no painel" no resultado da busca ou use o olho em **Empresa › Documentos e painel**.
+   Precisa do `supabase-schema-painel-exibicao.sql` (sem ele, tudo vai para o painel, como antes);
+4. põe o marcador `Gestor/Importado` na conversa do Gmail, pra não importar de
    novo. Nada é enviado nem apagado.
 
 Empréstimos / crédito do trabalhador e pensão alimentícia são ignorados.

@@ -67,8 +67,9 @@ async function guiasNovas(supabase, clienteId, agora = new Date()) {
 
 async function guiasPendentesDeEntrega(supabase, clienteId) {
   const desde = new Date(Date.now() - JANELA_DIAS * 24 * 60 * 60 * 1000).toISOString()
-  const consultar = (comParcelamento) => supabase.from('documentos')
+  const consultar = (comParcelamento, comExibicao = true) => supabase.from('documentos')
     .select('id, nome_arquivo, obrigacao_id, valor_guia, vencimento_guia, confirmado_em, pago_em, '
+      + (comExibicao ? 'painel_exibicao, ' : '')
       + 'obrigacoes(titulo, tipo, competencia, vencimento, status, tipos_obrigacao(eh_imposto))'
       + (comParcelamento ? ', parcelamento_id, parcelamentos(origem, descricao)' : ''))
     .eq('cliente_id', clienteId)
@@ -76,10 +77,16 @@ async function guiasPendentesDeEntrega(supabase, clienteId) {
     .is('entregue_em', null)
     .gte('confirmado_em', desde)
   let { data, error } = await consultar(true)
+  // banco sem a coluna painel_exibicao (supabase-schema-painel-exibicao.sql): como antes
+  if (error && /painel_exibicao/i.test(error.message || '')) ({ data, error } = await consultar(true, false))
   // banco sem o módulo de parcelamentos: segue só com as guias de obrigação
   if (error && /parcelamento/i.test(error.message || '')) ({ data, error } = await consultar(false))
+  if (error && /painel_exibicao/i.test(error.message || '')) ({ data, error } = await consultar(false, false))
   if (error) throw error
-  return (data || []).filter((d) => d.parcelamento_id || ehImposto(d.obrigacoes))
+  // declaração, recibo, folha... ligados ao imposto não são guia: ocultos nem
+  // vão para o painel, e os mandados para lá ('visivel') não entram como guia
+  return (data || []).filter((d) => !['oculto', 'visivel'].includes(d.painel_exibicao)
+    && (d.parcelamento_id || ehImposto(d.obrigacoes)))
 }
 
 // Documentos avulsos da seção "Documentos" do painel (contrato, alvará...)

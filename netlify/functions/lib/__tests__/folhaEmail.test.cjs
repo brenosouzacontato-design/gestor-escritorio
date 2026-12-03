@@ -21,29 +21,88 @@ test('regras: guia dá baixa, recibo/líquidos só anexam, empréstimo é ignora
   assert.equal(regra('recibo_mensal_de_10-2026_10-2026_1.pdf').baixa, false)
   assert.equal(regra('liquidos_a_pagar_10-2026_1.pdf').baixa, false)
   assert.ok(f.IGNORAR.test('emprestimos_-_credito_do_trabalhador_de_10-2026_1.pdf'))
-  assert.equal(regra('PGDAS - Guia de Recolhimento.pdf'), undefined)
 })
 
-test('Simples: reconhece o e-mail e lê competência do assunto e CNPJ do detalhamento', () => {
-  assert.ok(f.ehEmailSimples('Guia do Simples Nacional de 10/2026'))
-  assert.ok(!f.ehEmailSimples('Folha mensal de 10/2026'))
-  assert.deepEqual(
-    f.lerSimples('Guia do Simples Nacional de 10/2026', ['PGDAS - Declaracao.pdf', 'detalhamento_do_calculo_do_simples_nacional_da_competencia_10_202655446558000197.pdf']),
-    { cnpj: '55446558000197', competencia: '10/2026' },
-  )
+// Anexos reais do e-mail "Guia do Simples Nacional de 11/2026" do OneFlow.
+const SIMPLES = [
+  'pgdas_-_guia_de_recolhimento_11-2026_49096629000176.pdf',
+  'pgdas_-_declaracao_da_competencia_11-2026_49096629000176.pdf',
+  'pgdas_-_extrato_da_competencia_11-2026_49096629000176.pdf',
+  'pgdas_-_recibo_da_declaracao_11-2026_49096629000176.pdf',
+  'detalhamento_do_calculo_do_simples_nacional_da_competencia_11_202649096629000176.pdf',
+]
+
+test('Simples: cada PDF do e-mail tem regra própria, ligada ao PGDAS; só a guia dá baixa', () => {
+  const regra = (n) => f.REGRAS.find((r) => r.re.test(n))
+  const [guia, decl, extrato, recibo, detalhe] = SIMPLES.map(regra)
+  assert.equal(guia.rotulo, 'Guia do DAS (Simples Nacional)')
+  assert.equal(guia.baixa, true)
+  for (const r of [decl, extrato, recibo, detalhe]) assert.equal(r.baixa, false)
+  assert.equal(recibo.rotulo, 'Recibo do PGDAS-D') // não cai na regra do recibo da folha
+  assert.equal(decl.declaracao, 1)
+  assert.equal(extrato.declaracao, 2)
+  for (const r of [guia, decl, extrato, recibo, detalhe]) {
+    assert.ok(r.obrigacao.test('PGDAS'))
+    assert.ok(r.obrigacao.test('DAS - Simples Nacional'))
+    assert.ok(r.excluir.test('Parcelamento Simples'))
+    assert.ok(r.excluir.test('PGMEI DAS MEI'))
+  }
+  for (const n of SIMPLES) assert.deepEqual(f.lerNome(n), { cnpj: '49096629000176', competencia: '11/2026' })
 })
 
-test('Simples: PGDAS concluído = ok; aberto = atenção', async () => {
-  const fake = (statusPgdas) => ({
-    from: (tabela) => ({
-      select: () => tabela === 'clientes'
-        ? Promise.resolve({ data: [{ id: 'g', nome: 'GERALDO', cnpj: '55.446.558/0001-97' }] })
-        : { eq: () => ({ eq: () => Promise.resolve({ data: [{ id: 'o', titulo: 'PGDAS', status: statusPgdas }] }) }) },
-    }),
-  })
-  const args = { assunto: 'Guia do Simples Nacional de 10/2026', nomes: ['x_10_202655446558000197.pdf'] }
-  assert.equal((await f.conferirSimples(fake('concluido'), args)).status, 'simples_ok')
-  assert.equal((await f.conferirSimples(fake('pendente'), args)).status, 'atencao')
+test('painel: só guia vai sozinha; o resto entra oculto', () => {
+  assert.equal(f.exibicaoNoPainel(SIMPLES[0]), 'guia')
+  assert.equal(f.exibicaoNoPainel('dctf_web_-_guia_de_recolhimento_11-2026_1.pdf'), 'guia')
+  assert.equal(f.exibicaoNoPainel('guia_do_fgts_mensal_11-2026_1.pdf'), 'guia')
+  for (const n of SIMPLES.slice(1)) assert.equal(f.exibicaoNoPainel(n), 'oculto')
+  assert.equal(f.exibicaoNoPainel('folha_de_pagamento_mensal_11-2026_11-2026_1.pdf'), 'oculto')
+  assert.equal(f.exibicaoNoPainel('recibo_mensal_de_10-2026_10-2026_1.pdf'), 'oculto')
+})
+
+test('declaracoesParaPainel: uma por empresa/competência, declaração antes do extrato', () => {
+  const r = (arquivo, documentoId, declaracao, clienteId = 'c1') => ({ arquivo, documentoId, declaracao, clienteId })
+  const grupos = f.declaracoesParaPainel([
+    r(SIMPLES[2], 'ext', 2),
+    r(SIMPLES[1], 'dec', 1),
+    { arquivo: SIMPLES[0], documentoId: 'guia', clienteId: 'c1' },
+    r('pgdas_-_declaracao_da_competencia_10-2026_1.pdf', 'out', 1),
+    r(SIMPLES[1], null, 1), // já importado (sem documento novo)
+  ])
+  assert.deepEqual(grupos, [
+    { clienteId: 'c1', documentoIds: ['dec', 'ext'] },
+    { clienteId: 'c1', documentoIds: ['out'] },
+  ])
+})
+
+test('importarArquivos: guia do Simples dá baixa no PGDAS (não no parcelamento) e devolve o documento', async () => {
+  const atualizadas = []
+  const inseridos = []
+  const fake = {
+    storage: { from: () => ({ upload: async () => ({}), remove: async () => ({}) }) },
+    from: (tabela) => {
+      if (tabela === 'clientes') return { select: async () => ({ data: [{ id: 'c1', nome: 'JULIO', cnpj: '49.096.629/0001-76' }] }) }
+      if (tabela === 'obrigacoes') {
+        return {
+          select: () => ({ eq: () => ({ eq: async () => ({ data: [
+            { id: 'pg', titulo: 'PGDAS', status: 'pendente' },
+            { id: 'parc', titulo: 'Parcelamento Simples', status: 'pendente' },
+          ] }) }) }),
+          update: () => ({ in: async (_, ids) => { atualizadas.push(...ids); return {} } }),
+        }
+      }
+      return { // documentos
+        select: () => ({ eq: () => ({ eq: () => ({ limit: async () => ({ data: [] }) }) }) }),
+        insert: (l) => { inseridos.push(l); return { select: () => ({ single: async () => ({ data: { id: `d${inseridos.length}` } }) }) } },
+      }
+    },
+  }
+  const res = await f.importarArquivos(fake, { emailId: 'm1', arquivos: SIMPLES.slice(0, 2).map((nome) => ({ nome, base64: 'AA==' })) })
+  assert.deepEqual(atualizadas, ['pg'])
+  assert.equal(res[0].status, 'baixado')
+  assert.equal(res[1].status, 'anexado_sem_baixa')
+  assert.equal(res[1].documentoId, 'd2')
+  assert.equal(res[1].declaracao, 1)
+  assert.deepEqual(inseridos.map((l) => [l.obrigacao_id, l.painel_exibicao]), [['pg', 'guia'], ['pg', 'oculto']])
 })
 
 test('anexosDaMensagem percorre partes aninhadas', () => {

@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { PlusIcon, XIcon, CheckCircleIcon, ClockIcon, AlertCircleIcon, MinusCircleIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, ListIcon, LayoutGridIcon, Rows3Icon, ClipboardListIcon, ActivityIcon, BarChart3Icon, Share2Icon, EyeIcon, CheckSquareIcon, FileIcon, DownloadIcon, PencilIcon, FileTextIcon, GripVerticalIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, Building2Icon, AlertTriangleIcon, HourglassIcon, PackageCheckIcon, InboxIcon, CircleDashedIcon, BriefcaseIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon } from 'lucide-react'
+import { PlusIcon, XIcon, CheckCircleIcon, ClockIcon, AlertCircleIcon, MinusCircleIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, ListIcon, LayoutGridIcon, Rows3Icon, ClipboardListIcon, ActivityIcon, BarChart3Icon, Share2Icon, EyeIcon, CheckSquareIcon, FileIcon, DownloadIcon, PencilIcon, FileTextIcon, GripVerticalIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, Building2Icon, AlertTriangleIcon, HourglassIcon, PackageCheckIcon, InboxIcon, CircleDashedIcon, BriefcaseIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon } from 'lucide-react'
 import { useStore } from '../store'
 import { DeptChip, PriDot, fmtDate, isOverdue, useToast } from '../components/shared'
 import { supabase } from '../lib/supabase'
@@ -10,7 +10,7 @@ import { atribuidaAoCliente } from '../lib/responsavel'
 import { uploadDeclaracaoSimples, uploadSituacaoFiscal, obterCndManual, salvarCndManual } from './painel/painelApi'
 import PainelViewerModal from './painel/PainelViewerModal'
 import {
-  listarDocumentosPorCliente, abrirLinkAssinado, uploadArquivo, listarCandidatos,
+  listarDocumentosPorCliente, abrirLinkAssinado, uploadArquivo, listarCandidatos, definirExibicaoPainel,
   identificarDocumento, criarDocumento, confirmarDocumento, excluirDocumento, reatribuirDocumento,
   anexarDocumentoAoItem, substituirAnexoDoItem,
 } from './documentos/documentosApi'
@@ -2127,6 +2127,23 @@ export function AbaAnexosEmpresa({ clienteId }) {
     listarCandidatos().then(cs => setCandidatos(cs.filter(c => c.clienteId === clienteId))).catch(() => {})
   }, [clienteId])
 
+  // Documento de obrigação no painel do cliente ou só aqui no gestor: a guia
+  // vai sozinha; declaração, recibo, folha... o escritório escolhe.
+  const alternarPainel = async (doc) => {
+    const mostrar = doc.painel_exibicao === 'oculto'
+    const novo = mostrar ? (/guia|darf/i.test(doc.nome_arquivo || '') ? 'guia' : 'visivel') : 'oculto'
+    setProcessandoDocId(doc.id)
+    try {
+      await definirExibicaoPainel(doc.id, novo)
+      setDocs(prev => prev.map(d => d.id === doc.id ? { ...d, painel_exibicao: novo } : d))
+      show?.(mostrar ? 'Documento vai aparecer no painel do cliente.' : 'Documento tirado do painel do cliente (continua aqui no gestor).')
+    } catch (e) {
+      show?.('Erro: ' + e.message)
+    } finally {
+      setProcessandoDocId(null)
+    }
+  }
+
   const baixar = async (doc) => {
     try {
       await abrirLinkAssinado(doc.storage_path)
@@ -2268,6 +2285,7 @@ export function AbaAnexosEmpresa({ clienteId }) {
     {docs?.map(doc => {
       const vinculo = doc.etapas_obrigacao ? `✓ ${doc.obrigacoes?.titulo || 'Obrigação'} — deu baixa`
         : doc.tarefas ? `✓ Tarefa: ${doc.tarefas.titulo} — deu baixa`
+        : doc.obrigacoes ? `✓ ${doc.obrigacoes.titulo || 'Obrigação'}`
         : 'Sem vínculo (só arquivado)'
       const processando = processandoDocId === doc.id
       return (
@@ -2278,10 +2296,18 @@ export function AbaAnexosEmpresa({ clienteId }) {
             <div style={{ fontSize:11, fontWeight:500, color:'var(--text1)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
               {doc.tipo_documento_sugerido || doc.nome_arquivo}
             </div>
-            <div style={{ fontSize:10, color: doc.etapas_obrigacao || doc.tarefas ? 'var(--ok)' : 'var(--text3)', marginTop:2 }}>
+            <div style={{ fontSize:10, color: doc.etapas_obrigacao || doc.tarefas || doc.obrigacoes ? 'var(--ok)' : 'var(--text3)', marginTop:2 }}>
               {vinculo} · {new Date(doc.created_at).toLocaleDateString('pt-BR')}
+              {doc.obrigacao_id && doc.painel_exibicao === 'oculto' && <span style={{ color:'var(--text3)' }}> · fora do painel</span>}
             </div>
           </div>
+          {doc.obrigacao_id && 'painel_exibicao' in doc && (
+            <button onClick={() => alternarPainel(doc)} disabled={processando}
+              title={doc.painel_exibicao === 'oculto' ? 'Fora do painel do cliente — clique para mostrar' : 'No painel do cliente — clique para tirar'}
+              style={{ background:'none', border:'none', color: doc.painel_exibicao === 'oculto' ? 'var(--text3)' : 'var(--accent)', cursor:'pointer', padding:2, flexShrink:0 }}>
+              {doc.painel_exibicao === 'oculto' ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
+            </button>
+          )}
           <button onClick={() => baixar(doc)} title="Baixar" disabled={processando}
             style={{ background:'none', border:'none', color:'var(--text3)', cursor:'pointer', padding:2, flexShrink:0 }}>
             <DownloadIcon size={13} />

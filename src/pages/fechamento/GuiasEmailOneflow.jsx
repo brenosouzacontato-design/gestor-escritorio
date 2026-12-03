@@ -1,9 +1,12 @@
 // Botão "Guias do e-mail" do Fechamento: chama a function folha-email-buscar,
 // que lê o Gmail do escritório, importa as guias/recibos que o OneFlow mandou
-// (Folha, 13º, DCTF Web, FGTS...) e dá baixa nas obrigações. Mostra o resumo
-// por empresa: baixado, só anexado, já importado e o que precisa de atenção.
+// (Folha, 13º, DCTF Web, FGTS, Simples...) e dá baixa nas obrigações. Mostra o
+// resumo por empresa: baixado, só anexado, já importado e o que precisa de
+// atenção. No painel do cliente só a guia entra sozinha; cada documento que
+// não é guia (declaração, recibo, folha...) tem aqui a opção de ir para lá.
 import { useState } from 'react'
 import { MailIcon, Loader2Icon } from 'lucide-react'
+import { definirExibicaoPainel } from '../documentos/documentosApi'
 import { useStore } from '../../store'
 import { cabecalhosFunctions } from '../../lib/supabase'
 import { ModalBase } from '../andamento/modaisObrigacao'
@@ -11,7 +14,6 @@ import { ModalBase } from '../andamento/modaisObrigacao'
 const GRUPOS = [
   ['baixado',           'Baixa dada',            'var(--green, #16a765)'],
   ['anexado_sem_baixa', 'Só anexado',            'var(--text2)'],
-  ['simples_ok',        'Simples já entregue',   'var(--text2)'],
   ['ja_importado',      'Já estava importado',   'var(--text3)'],
   ['atencao_grupo',     'Precisa de atenção',    'var(--red, #d93025)'],
 ]
@@ -36,6 +38,24 @@ export default function GuiasEmailOneflow({ onConcluido } = {}) {
   const [rodando, setRodando] = useState(false)
   const [progresso, setProgresso] = useState('')
   const [resultado, setResultado] = useState(null) // { itens, erro }
+  const [exibicao, setExibicao] = useState({}) // documentoId → 'visivel' | 'oculto' trocado aqui
+  const [salvando, setSalvando] = useState(null)
+  const [erroPainel, setErroPainel] = useState(null)
+
+  const alternarPainel = async (r) => {
+    const atual = exibicao[r.documentoId] || r.exibicao
+    const novo = atual === 'oculto' ? 'visivel' : 'oculto'
+    setSalvando(r.documentoId)
+    setErroPainel(null)
+    try {
+      await definirExibicaoPainel(r.documentoId, novo)
+      setExibicao((m) => ({ ...m, [r.documentoId]: novo }))
+    } catch (e) {
+      setErroPainel(e.message)
+    } finally {
+      setSalvando(null)
+    }
+  }
 
   const buscar = async () => {
     if (rodando) return
@@ -59,6 +79,8 @@ export default function GuiasEmailOneflow({ onConcluido } = {}) {
       const s = useStore.getState()
       await Promise.all([s.fetchObrigacoes?.(), s.fetchFechamentos?.()]).catch(() => {})
     }
+    setExibicao({})
+    setErroPainel(null)
     setResultado({ itens, erro })
     setRodando(false)
     if (itens.length) onConcluido?.()
@@ -97,6 +119,9 @@ export default function GuiasEmailOneflow({ onConcluido } = {}) {
           {!resultado.erro && !linhas.length && (
             <div style={{ fontSize:12, color:'var(--text2)' }}>Nenhum e-mail novo do OneFlow.</div>
           )}
+          {erroPainel && (
+            <div style={{ fontSize:12, color:'var(--red, #d93025)', marginBottom:10 }}>{erroPainel}</div>
+          )}
           {emails.length > 0 && (
             <div style={{ fontSize:11, color:'var(--text3)', marginBottom:10 }}>
               {emails.length} e-mail{emails.length !== 1 ? 's' : ''} lido{emails.length !== 1 ? 's' : ''} ·{' '}
@@ -116,6 +141,18 @@ export default function GuiasEmailOneflow({ onConcluido } = {}) {
                       <div key={k} style={{ paddingLeft:8 }}>
                         · {r.obrigacao ? `${r.obrigacao} — ` : ''}{curto(r.arquivo)}
                         {r.motivo && ATENCAO.has(r.status) ? <span style={{ color:'var(--text3)' }}> ({r.motivo})</span> : null}
+                        {r.painel === 'carregando' && <span style={{ color:'var(--accent)' }}> · 📊 indo para o painel (faturamento, RBT12, DAS)</span>}
+                        {r.painel === 'falhou' && <span style={{ color:'var(--red, #d93025)' }}> · não foi para o painel — suba em Declaração do Simples</span>}
+                        {r.documentoId && r.exibicao && r.exibicao !== 'guia' && (
+                          <label style={{ marginLeft:6, color:'var(--text3)', cursor:'pointer', whiteSpace:'nowrap' }}
+                            title="Guias vão sozinhas para o painel do cliente; os outros documentos, só se marcar aqui">
+                            <input type="checkbox" disabled={salvando === r.documentoId}
+                              checked={(exibicao[r.documentoId] || r.exibicao) === 'visivel'}
+                              onChange={() => alternarPainel(r)}
+                              style={{ verticalAlign:-2, marginRight:3 }} />
+                            no painel
+                          </label>
+                        )}
                       </div>
                     ))}
                   </div>

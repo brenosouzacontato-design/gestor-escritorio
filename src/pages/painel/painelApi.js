@@ -10,6 +10,7 @@ import { supabase, cabecalhosFunctions, navegadorDoEscritorio } from '../../lib/
 import { resolverPainel } from './AcessoPainel';
 import { idAparelho } from './aparelho';
 import { calcularDREPorConta } from '../contabil/contabilApi';
+import { anexosPorObrigacao } from './painelRegras';
 
 const BUCKET = 'documentos'; // mesmo bucket já criado pra anexos de documentos
 
@@ -179,21 +180,8 @@ export async function obterDocumentosPorObrigacao(obrigacaoIds, db = supabase) {
     .eq('status', 'confirmado')
     .order('created_at', { ascending: true });
   if (error) throw error;
-  // Uma obrigação pode ter mais de um anexo (guia recalculada, comprovante,
-  // holerite…). Fica a guia paga, se alguma foi paga — senão a paga
-  // "sumia" atrás de outro anexo e voltava a aparecer em aberto no painel —;
-  // fora isso, o anexo mais recente. Todos os anexos vão em `arquivos` (do
-  // mais antigo pro mais novo): com mais de um, o painel oferece cada um,
-  // pelo nome do arquivo.
-  const porObrigacao = {};
-  const todos = {};
-  for (const d of data || []) {
-    (todos[d.obrigacao_id] ||= []).push(d);
-    const atual = porObrigacao[d.obrigacao_id];
-    if (!atual || !atual.pago_em || d.pago_em) porObrigacao[d.obrigacao_id] = d;
-  }
-  for (const [id, principal] of Object.entries(porObrigacao)) principal.arquivos = todos[id];
-  return porObrigacao;
+  // regra (principal, arquivos e o que fica fora do painel) em painelRegras.anexosPorObrigacao
+  return anexosPorObrigacao(data);
 }
 
 export async function obterResumoFinanceiro(clienteId, { dataInicio, dataFim }) {

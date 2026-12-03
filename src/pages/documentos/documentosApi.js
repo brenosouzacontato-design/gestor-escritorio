@@ -505,3 +505,14 @@ export async function criarTarefaDeDocumento(documentoId, { clienteId, candidato
   const { error } = await supabase.from('documentos').update({ tarefa_id: tarefaId }).eq('id', documentoId);
   if (error) throw error;
 }
+
+// Documento de obrigação no painel do cliente ou só no gestor
+// (supabase-schema-painel-exibicao.sql). Guia vai sozinha; os outros
+// (declaração, recibo, folha...) o escritório escolhe: 'visivel' | 'oculto'.
+export async function definirExibicaoPainel(documentoId, exibicao) {
+  const { error } = await supabase.from('documentos').update({ painel_exibicao: exibicao }).eq('id', documentoId);
+  if (error) {
+    if (/painel_exibicao/.test(error.message || '')) throw new Error('Falta rodar o supabase-schema-painel-exibicao.sql no Supabase.');
+    throw error;
+  }
+}

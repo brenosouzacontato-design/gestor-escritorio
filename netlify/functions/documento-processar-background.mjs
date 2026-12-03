@@ -29,7 +29,7 @@ import whatsapp from './lib/whatsapp.js'
 import processamento from './lib/processamentoDocumento.js'
 import extratoWhatsapp from './lib/extratoWhatsapp.js'
 import avisoPainel from './lib/avisoPainel.js'
-import declaracao from './lib/extrairDeclaracaoSimples.js'
+import declaracaoPainel from './lib/declaracaoSimplesPainel.js'
 import situacao from './lib/extrairSituacaoFiscal.js'
 import valorGuia from './lib/extrairValorGuia.js'
 import {
@@ -41,7 +41,7 @@ const { enviarMensagem } = whatsapp
 const { AGUARDANDO, PROCESSANDO, PROCESSADO } = processamento
 const { acharEmpresaPorTexto } = extratoWhatsapp
 const { competenciaAtual } = avisoPainel
-const { extrairDeclaracaoSimples } = declaracao
+const { carregarDeclaracaoNoPainel } = declaracaoPainel
 const { extrairSituacaoFiscal } = situacao
 const { extrairValorGuia } = valorGuia
 
@@ -161,33 +161,19 @@ async function textoDoPdf(bytes) {
 async function simples({ doc, opcao, empresa, clientes }) {
   exigirPdf(doc, 'ler a Declaração do Simples')
   const { base64 } = await baixarArquivo(doc)
-  const extraido = await extrairDeclaracaoSimples({
-    pdfBase64: base64, filename: doc.nome_arquivo, clientes: empresa ? null : clientes, apiKey: API_KEY,
-  })
-  if (extraido.faturamentoPeriodo == null && extraido.rbt12 == null && extraido.valorDas == null) {
-    throw new Aviso(`não parece uma Declaração do Simples Nacional${extraido.observacao ? ` (${extraido.observacao})` : ''}.`)
+  let r
+  try {
+    r = await carregarDeclaracaoNoPainel(supabase, {
+      base64, nomeArquivo: doc.nome_arquivo, storagePath: doc.storage_path,
+      clienteId: empresa?.id || null, clientes, apiKey: API_KEY, competenciaPadrao: competenciaAtual(),
+    })
+  } catch (e) {
+    if (e.naoEhDeclaracao) throw new Aviso(e.message)
+    if (e.semEmpresa) throw semEmpresa(opcao.n || 'simples')
+    throw e
   }
-  const clienteId = empresa?.id || extraido.clienteId
-  if (!clienteId) throw semEmpresa(opcao.n || 'simples')
+  const { clienteId, competencia, extraido, historico } = r
   const nome = empresa?.nome || clientes.find((c) => c.id === clienteId)?.nome || 'empresa'
-
-  const competencia = extraido.competencia || competenciaAtual()
-  const { error } = await supabase.from('dados_gerenciais_simples').upsert({
-    cliente_id: clienteId,
-    competencia,
-    faturamento_periodo: extraido.faturamentoPeriodo,
-    rbt12: extraido.rbt12,
-    aliquota_efetiva: extraido.aliquotaEfetiva,
-    valor_das: extraido.valorDas,
-    anexo: extraido.anexo,
-    receita_por_tipo: extraido.receitaPorTipo?.length > 0 ? extraido.receitaPorTipo : null,
-    storage_path: doc.storage_path,
-    observacao_ia: extraido.observacao,
-  }, { onConflict: 'cliente_id,competencia' })
-  if (error) throw new Error(error.message)
-
-  const historico = extraido.historicoReceita?.length ? await preencherHistorico(clienteId, competencia, extraido.historicoReceita).catch(() => 0) : 0
-  if (extraido.municipio || extraido.dataAbertura) await preencherCadastro(clienteId, extraido).catch(() => {})
 
   const linhas = [`✅ *Declaração do Simples carregada no painel*`, `👤 ${nome}`, `📅 Competência ${competencia}`]
   if (extraido.faturamentoPeriodo != null) linhas.push(`💵 Faturamento: ${fmtBRL(extraido.faturamentoPeriodo)}`)
@@ -197,32 +183,6 @@ async function simples({ doc, opcao, empresa, clientes }) {
   if (historico) linhas.push(`🗂️ ${historico} mês(es) anteriores preenchidos com o histórico da declaração.`)
   if (extraido.observacao) linhas.push(`ℹ️ ${extraido.observacao}`)
   return { mensagem: linhas.join('\n'), patch: { cliente_id: clienteId, tipo_documento_sugerido: 'Declaração do Simples Nacional' } }
-}
-
-// Mesmo critério de painelApi.js: só preenche competências que ainda não têm registro.
-async function preencherHistorico(clienteId, competenciaAtualDoc, historico) {
-  const linhas = historico
-    .filter((h) => h.competencia && h.competencia !== competenciaAtualDoc && h.faturamento != null)
-    .map((h) => ({
-      cliente_id: clienteId,
-      competencia: h.competencia,
-      faturamento_periodo: h.faturamento,
-      observacao_ia: `Preenchido automaticamente a partir do histórico de RBT12 da declaração de ${competenciaAtualDoc}.`,
-    }))
-  if (!linhas.length) return 0
-  const { data, error } = await supabase.from('dados_gerenciais_simples')
-    .upsert(linhas, { onConflict: 'cliente_id,competencia', ignoreDuplicates: true }).select()
-  if (error) throw error
-  return data?.length || 0
-}
-
-// Município e data de abertura no cadastro, só quando ainda estão vazios.
-async function preencherCadastro(clienteId, { municipio, dataAbertura }) {
-  const { data: atual } = await supabase.from('clientes').select('municipio, data_abertura').eq('id', clienteId).maybeSingle()
-  const patch = {}
-  if (municipio && !atual?.municipio) patch.municipio = municipio
-  if (dataAbertura && !atual?.data_abertura) patch.data_abertura = dataAbertura
-  if (Object.keys(patch).length) await supabase.from('clientes').update(patch).eq('id', clienteId)
 }
 
 // ---------- CND / Relatório de Situação Fiscal → painel ----------
