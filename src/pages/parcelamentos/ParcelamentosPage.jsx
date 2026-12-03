@@ -94,8 +94,8 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
 
   const importar = async () => {
     setImportando(true)
-    let ok = 0, ligadas = 0, tarefas = 0
-    const falhas = []
+    let ok = 0, ligadas = 0, tarefas = 0, obrigs = 0
+    const falhas = [], avisos = []
     // mais antigas primeiro: o parcelamento termina com os dados da guia mais nova
     const ordem = [...prontos].sort((a, b) => (a.dados.vencimento || '').localeCompare(b.dados.vencimento || ''))
     for (const it of ordem) {
@@ -104,6 +104,8 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
         ok++
         if (r.ligadaObrigacao) ligadas++
         if (r.tarefaCriada) tarefas++
+        obrigs += r.obrigacoesCriadas || 0
+        if (r.erroObrigacoes) avisos.push(r.erroObrigacoes)
         setItens((prev) => prev.filter((p) => p.chave !== it.chave))
       } catch (e) {
         falhas.push(`${it.arquivo.name}: ${e.message}`)
@@ -112,7 +114,9 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
     setImportando(false)
     await carregar()
     if (tarefas) useStore.getState().fetchTarefas?.()
-    const sufixoTarefas = tarefas ? `; ${tarefas} tarefa(s) criada(s) para acompanhar o parcelamento` : ''
+    const sufixoTarefas = (tarefas ? `; ${tarefas} tarefa(s) criada(s) para acompanhar o parcelamento` : '')
+      + (obrigs ? `; ${obrigs} obrigação(ões) das parcelas criada(s)` : '')
+      + (avisos.length ? `; obrigações não criadas: ${avisos[0]}` : '')
     show?.(falhas.length
       ? `${ok} importada(s); ${falhas.length} com erro — ${falhas.join('; ')}`
       : `${ok} guia(s) importada(s)${ligadas ? `, ${ligadas} ligada(s) à obrigação do mês` : ''}${sufixoTarefas}`)
@@ -187,7 +191,10 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
 
   const vincular = async (p, clienteId) => {
     if (!clienteId) return
-    try { await vincularEmpresa(p.id, clienteId); await carregar(); show?.('Parcelamento ligado à empresa.') }
+    try {
+      const r = await vincularEmpresa(p.id, clienteId); await carregar()
+      show?.(`Parcelamento ligado à empresa${r?.criadas ? `; ${r.criadas} obrigação(ões) das parcelas criada(s)` : ''}${r?.erro ? `; obrigações não criadas: ${r.erro}` : ''}.`)
+    }
     catch (e) { show?.('Erro: ' + e.message) }
   }
 

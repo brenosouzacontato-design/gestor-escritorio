@@ -235,3 +235,84 @@ export function camposGuiaParcelamento(dados, parcelamentoId, obrigacaoId, agora
     parcela_numero: dados.parcela,
   };
 }
+
+// ---------- OBRIGAÇÕES DAS PARCELAS ----------
+// Parcelamento novo de uma empresa (ou avulso ligado a uma empresa): cria
+// uma obrigação por mês, da competência da guia lida até a última parcela,
+// com vencimento no dia do parcelamento. Tipo: "PARCELAMENTO MEI" ou
+// "PARCELAMENTO PGFN" (supabase-schema-parcelamentos-obrigacoes.sql).
+// Pula mês que já tem a obrigação desse tipo (índice único cliente+tipo+
+// competência). Não derruba o cadastro se falhar: devolve { criadas, erro? }.
+
+// Competências e vencimentos das parcelas que faltam.
+//   inicio: 'AAAA-MM-DD' (vencimento da guia lida); parcela/total: números; dia: dia do vencimento
+export function mesesDasParcelas({ inicio, parcela, total, dia }) {
+  if (!inicio || !total) return [];
+  const restantes = Math.max(0, total - (parcela || 1) + 1);
+  const ano0 = Number(inicio.slice(0, 4)), mes0 = Number(inicio.slice(5, 7)) - 1;
+  const diaBase = dia || Number(inicio.slice(8, 10));
+  const saida = [];
+  for (let i = 0; i < Math.min(restantes, 120); i++) {
+    const ano = ano0 + Math.floor((mes0 + i) / 12), mes = ((mes0 + i) % 12) + 1;
+    const ultimo = new Date(ano, mes, 0).getDate();
+    const mm = String(mes).padStart(2, '0');
+    saida.push({
+      competencia: `${mm}/${ano}`,
+      vencimento: `${ano}-${mm}-${String(Math.min(diaBase, ultimo)).padStart(2, '0')}`,
+      parcela: (parcela || 1) + i,
+    });
+  }
+  return saida;
+}
+
+export async function criarObrigacoesParcelamento(supabase, parcelamento, clienteId) {
+  try {
+    if (!clienteId) return { criadas: 0 };
+    const nomeTipo = ORIGENS[parcelamento.origem]?.tipoDocumento;
+    if (!nomeTipo) return { criadas: 0 };
+    const { data: tipo, error: errTipo } = await supabase.from('tipos_obrigacao')
+      .select('id, nome, departamento_id').ilike('nome', nomeTipo).eq('ativo', true).limit(1).maybeSingle();
+    if (errTipo) throw errTipo;
+    if (!tipo) return { criadas: 0, erro: `Tipo de obrigação "${nomeTipo}" não cadastrado (rode supabase-schema-parcelamentos-obrigacoes.sql).` };
+
+    const meses = mesesDasParcelas({
+      inicio: parcelamento.ultima_guia_vencimento, parcela: parcelamento.parcela_atual,
+      total: parcelamento.total_parcelas, dia: parcelamento.vencimento_dia,
+    });
+    if (!meses.length) return { criadas: 0 };
+
+    const { data: ja, error: errJa } = await supabase.from('obrigacoes').select('competencia')
+      .eq('cliente_id', clienteId).eq('tipo_obrigacao_id', tipo.id).in('competencia', meses.map((m) => m.competencia));
+    if (errJa) throw errJa;
+    const tem = new Set((ja || []).map((o) => o.competencia));
+    const novos = meses.filter((m) => !tem.has(m.competencia));
+    if (!novos.length) return { criadas: 0 };
+
+    const titulo = `${tipo.nome}${parcelamento.conta ? ` nº ${parcelamento.conta}` : ''}`.slice(0, 200);
+    const hojeIso = new Date().toISOString().slice(0, 10);
+    const { data: criadas, error: errIns } = await supabase.from('obrigacoes').insert(novos.map((m) => ({
+      cliente_id: clienteId, tipo: tipo.nome, titulo, competencia: m.competencia,
+      tipo_obrigacao_id: tipo.id, departamento_id: tipo.departamento_id,
+      status: 'pendente', data_inicio: hojeIso < m.vencimento ? `${m.vencimento.slice(0, 8)}01` : hojeIso,
+      vencimento: m.vencimento,
+      observacao: `Parcela ${m.parcela}${parcelamento.total_parcelas ? `/${parcelamento.total_parcelas}` : ''}`,
+    }))).select('id, competencia, vencimento');
+    if (errIns) throw errIns;
+
+    const { data: etapas } = await supabase.from('etapas_template').select('id, nome, ordem')
+      .eq('tipo_obrigacao_id', tipo.id).order('ordem');
+    if (etapas?.length) {
+      await supabase.from('etapas_obrigacao').insert(criadas.flatMap((o) => etapas.map((e, i) => ({
+        obrigacao_id: o.id, etapas_template_id: e.id, nome: e.nome, ordem: e.ordem,
+        status: i === 0 ? 'em_andamento' : 'pendente', data_prevista: o.vencimento,
+      }))));
+    }
+    await supabase.from('historico_obrigacao').insert(criadas.map((o) => ({
+      obrigacao_id: o.id, descricao: `Obrigação criada pelo cadastro do parcelamento ${parcelamento.origem} nº ${parcelamento.conta || ''}`.trim(),
+    })));
+    return { criadas: criadas.length };
+  } catch (e) {
+    console.error('Obrigações do parcelamento não criadas:', e.message);
+    return { criadas: 0, erro: e.message };
+  }
+}

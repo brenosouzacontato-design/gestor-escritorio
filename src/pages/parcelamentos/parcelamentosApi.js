@@ -18,6 +18,7 @@ import { lerGuiaParcelamento } from './leitorGuiaParcelamento';
 import { perguntarAvisoPainel } from '../../lib/avisoPainelFila';
 import {
   ORIGENS, sugerirCliente, acharOuCriarParcelamento, acharObrigacaoParcelamento, camposGuiaParcelamento, criarTarefaParcelamento,
+  criarObrigacoesParcelamento,
 } from '../../lib/guiaParcelamento';
 
 export { ORIGENS, sugerirCliente };
@@ -56,11 +57,14 @@ export async function urlDaGuia(storagePath) {
 }
 
 // Liga um parcelamento avulso (e as guias dele) a uma empresa cadastrada.
+// Já cria as obrigações das parcelas que faltam (devolve quantas).
 export async function vincularEmpresa(parcelamentoId, clienteId) {
   await atualizarParcelamento(parcelamentoId, { cliente_id: clienteId });
   const { error } = await supabase.from('documentos').update({ cliente_id: clienteId })
     .eq('parcelamento_id', parcelamentoId).is('cliente_id', null);
   if (error) throw error;
+  const { data: parc } = await supabase.from('parcelamentos').select('*').eq('id', parcelamentoId).maybeSingle();
+  return parc ? criarObrigacoesParcelamento(supabase, parc, clienteId) : { criadas: 0 };
 }
 
 export async function atualizarParcelamento(id, patch) {
@@ -137,6 +141,8 @@ export async function salvarGuia(item) {
   const parcelamento = await acharOuCriarParcelamento(supabase, dados, clienteId);
   // parcelamento novo de uma empresa: tarefa dela para acompanhar as parcelas
   const tarefa = parcelamento.criado ? await criarTarefaParcelamento(supabase, dados, clienteId) : null;
+  // e as obrigações das parcelas que faltam, uma por mês (antes de ligar a guia à obrigação)
+  const obrigacoes = parcelamento.criado ? await criarObrigacoesParcelamento(supabase, parcelamento, clienteId) : { criadas: 0 };
 
   const path = `parcelamentos/${crypto.randomUUID()}.pdf`;
   const { error: errUp } = await supabase.storage.from(BUCKET).upload(path, arquivo, { contentType: 'application/pdf' });
@@ -160,5 +166,5 @@ export async function salvarGuia(item) {
   }
   // guia nova: pergunta se avisa o cliente no WhatsApp
   perguntarAvisoPainel(clienteId);
-  return { parcelamentoId: parcelamento.id, ligadaObrigacao: !!obrigacaoId, tarefaCriada: !!tarefa };
+  return { parcelamentoId: parcelamento.id, ligadaObrigacao: !!obrigacaoId, tarefaCriada: !!tarefa, obrigacoesCriadas: obrigacoes.criadas, erroObrigacoes: obrigacoes.erro };
 }
