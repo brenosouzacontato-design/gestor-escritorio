@@ -118,7 +118,8 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
     return () => { ativo = false }
   }, [clienteId])
 
-  const guiasPendentes = (guias || []).filter((g) => ['a_entregar', 'falhou'].includes(situacaoGuia(g)))
+  // prontas (anexadas) que falta entregar, a que vence primeiro no topo
+  const guiasPendentes = ordenarPorVencimento((guias || []).filter((g) => ['a_entregar', 'falhou'].includes(situacaoGuia(g))), (g) => g.vencimento)
   const guiasSemAbrir = (guias || []).filter((g) => ['entregue', 'vista'].includes(situacaoGuia(g)))
   const trilha = trilhaEmpresa({ obrigacoes: obsComp, guias: guias || [], marcadoConcluido: statusManual.entregue, aguardando: statusManual.aguardando })
   const totalFalta = obsAbertas.length + guiasPendentes.length + tarefasAbertas.length + (nfsePend?.length || 0)
@@ -263,12 +264,13 @@ function Resumo({ cliente, competencia, trilha, obsAbertas, obsComp, guias, guia
         <Bloco Icon={ClipboardCheckIcon} titulo={`Obrigações abertas (${obsAbertas.length}/${obsComp.length})`} vazio="Todas concluídas ou sem obrigação."
           itens={obsAbertas} onClick={() => setModulo('obrigacoes')} acao="Ver todas"
           linha={(o) => <LinhaObrigacao o={o} acoes={acoes} />} />
-        <Bloco Icon={SendIcon} titulo={`Guias para entregar (${guiasPendentes.length})`} carregando={guias === null}
+        <Bloco Icon={SendIcon} titulo={`Prontas, falta entregar (${guiasPendentes.length})`} carregando={guias === null}
           vazio={guias?.length ? 'Todas as guias foram entregues.' : 'Nenhuma guia anexada na competência.'}
           itens={guiasPendentes} onClick={() => setModulo('entregas')} acao="Abrir Entregas"
           rodape={guiasSemAbrir.length > 0 ? `${guiasSemAbrir.length} entregue${guiasSemAbrir.length !== 1 ? 's' : ''} e ainda sem o cliente abrir` : null}
           linha={(g) => (<>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.titulo || g.obrigacoes?.titulo || 'Guia'}</span>
+            {g.vencimento && <span style={{ fontSize: 11.5, color: 'var(--text3)', whiteSpace: 'nowrap' }}>vence {dataBR(g.vencimento)}</span>}
             <span className={`badge ${situacaoGuia(g) === 'falhou' ? 'badge-err' : 'badge-warn'}`}>{situacaoGuia(g) === 'falhou' ? 'Falhou' : 'A entregar'}</span>
           </>)} />
         <Bloco Icon={CheckSquareIcon} titulo={`Tarefas abertas (${tarefasAbertas.length})`} vazio="Nenhuma tarefa aberta."

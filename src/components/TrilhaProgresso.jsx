@@ -4,7 +4,7 @@ import { ETAPAS_TRILHA } from '../lib/trilhaFechamento'
 // Trilha de 6 etapas do fechamento de uma empresa (src/lib/trilhaFechamento.js).
 // Feito = verde; etapa atual = laranja (roxo se aguardando cliente, vermelho
 // se tem obrigação vencida); "Aguardando cliente" que a empresa não passou
-// aparece tracejada. Usada no Fechamento (Tracker) e no link da carteira.
+// aparece tracejada. Usada na aba da empresa e no link da carteira.
 export const COR_ROXO = '#7C3AED'
 
 export default function TrilhaProgresso({ trilha, compacto = false }) {
