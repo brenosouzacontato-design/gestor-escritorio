@@ -1,5 +1,5 @@
 // Trilha de progresso do fechamento de uma empresa numa competência — usada
-// na visualização Tracker do Fechamento (Empresas.jsx) e no link da carteira
+// na visão Andamento do Fechamento, na aba da empresa e no link da carteira
 // (PainelCarteiraPage.jsx). Seis etapas, na ordem em que o mês anda:
 //   0 Geradas            obrigações da competência criadas, nada feito
 //   1 Em andamento       alguma obrigação concluída / não se aplica
