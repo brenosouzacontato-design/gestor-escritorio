@@ -50,6 +50,31 @@ test('Simples: cada PDF do e-mail tem regra própria, ligada ao PGDAS; só a gui
   for (const n of SIMPLES) assert.deepEqual(f.lerNome(n), { cnpj: '49096629000176', competencia: '11/2026' })
 })
 
+test('MEI: a guia do DAS MEI vai para a obrigação do MEI e dá baixa, não para o PGDAS', () => {
+  const regra = (n) => f.REGRAS.find((r) => r.re.test(n))
+  for (const n of [
+    'das_mei_-_guia_de_recolhimento_11-2026_49096629000176.pdf',
+    'pgmei_-_guia_11-2026_49096629000176.pdf',
+    'das_mei_simples_nacional_11-2026_49096629000176.pdf',
+    'guia_mei_11-2026_49096629000176.pdf',
+  ]) {
+    const r = regra(n)
+    assert.equal(r.rotulo, 'Guia do DAS MEI', n)
+    assert.equal(r.baixa, true)
+    assert.equal(f.exibicaoNoPainel(n), 'guia')
+    assert.deepEqual(f.lerNome(n), { cnpj: '49096629000176', competencia: '11/2026' })
+  }
+  const mei = regra('das_mei_11-2026_1.pdf')
+  assert.ok(mei.obrigacao.test('PGMEI'))
+  assert.ok(mei.obrigacao.test('DAS MEI'))
+  assert.ok(!mei.obrigacao.test('PGDAS'))
+  assert.ok(mei.excluir.test('Parcelamento MEI'))
+  // nada do resto vira MEI por engano
+  for (const n of [...SIMPLES, 'folha_de_pagamento_mensal_11-2026_11-2026_1.pdf', 'recibo_mensal_de_10-2026_10-2026_1.pdf', 'liquidos_a_pagar_10-2026_1.pdf']) {
+    assert.notEqual(regra(n).rotulo, 'Guia do DAS MEI', n)
+  }
+})
+
 test('painel: só guia vai sozinha; o resto entra oculto', () => {
   assert.equal(f.exibicaoNoPainel(SIMPLES[0]), 'guia')
   assert.equal(f.exibicaoNoPainel('dctf_web_-_guia_de_recolhimento_11-2026_1.pdf'), 'guia')
@@ -185,4 +210,65 @@ test('13º vai para a obrigação do 13º, não para a Folha do mês', () => {
   assert.ok(!folha13.obrigacao.test('Folha'))
   assert.equal(regra('recibo_de_13o_salario_-_primeira_parcela_de_11-2026_1.pdf').baixa, false)
   assert.equal(regra('folha_de_pagamento_mensal_11-2026_11-2026_1.pdf').rotulo, 'Folha de pagamento')
+})
+
+// Supabase de mentira para importarArquivos: aceita qualquer cadeia de filtros.
+function sbImportar({ clientes = [], obrigacoes = [] } = {}) {
+  const inseridos = []
+  const baixas = []
+  const cadeia = (fim) => new Proxy({}, { get: (_, k) => (k === 'then' ? (ok, ko) => Promise.resolve(fim()).then(ok, ko) : () => cadeia(fim)) })
+  return {
+    inseridos, baixas,
+    storage: { from: () => ({ upload: async () => ({}), remove: async () => ({}) }) },
+    from: (tabela) => {
+      if (tabela === 'clientes') return cadeia(() => ({ data: clientes }))
+      if (tabela === 'obrigacoes') return {
+        select: () => cadeia(() => ({ data: obrigacoes })),
+        update: () => ({ in: async (_, ids) => { baixas.push(...ids); return {} } }),
+      }
+      return {
+        select: () => cadeia(() => ({ data: [] })),
+        insert: (l) => { inseridos.push(l); return { select: () => ({ single: async () => ({ data: { id: `d${inseridos.length}` } }) }) } },
+      }
+    },
+  }
+}
+
+test('importarArquivos: CNPJ não cadastrado não se perde — fica em A revisar sem empresa', async () => {
+  const sb = sbImportar()
+  const [r] = await f.importarArquivos(sb, { emailId: 'm1', arquivos: [{ nome: 'folha_de_pagamento_mensal_11-2026_11-2026_11222333000181.pdf', base64: 'AA==' }] })
+  assert.equal(r.status, 'sem_cliente')
+  assert.match(r.motivo, /CNPJ 11222333000181 não cadastrado.*A revisar/)
+  assert.equal(sb.inseridos.length, 1)
+  assert.equal(sb.inseridos[0].cliente_id, null)
+  assert.equal(sb.inseridos[0].status, 'sem_match')
+  assert.match(sb.inseridos[0].observacao_ia, /OneFlow \(Gmail m1\)\. CNPJ .* Escolha a empresa e a obrigação/)
+})
+
+test('importarArquivos: relatório de tipo desconhecido fica em A revisar para vincular', async () => {
+  const sb = sbImportar({
+    clientes: [{ id: 'c1', nome: 'ZAP', cnpj: '60.544.208/0001-01' }],
+    obrigacoes: [{ id: 'o1', titulo: 'Folha', status: 'pendente' }],
+  })
+  const [r] = await f.importarArquivos(sb, { emailId: 'm1', arquivos: [{ nome: 'relatorio_de_ferias_11-2026_60544208000101.pdf', base64: 'AA==' }] })
+  assert.equal(r.status, 'sem_obrigacao')
+  assert.equal(r.cliente, 'ZAP')
+  assert.match(r.motivo, /tipo de arquivo não reconhecido/)
+  assert.deepEqual([sb.inseridos[0].cliente_id, sb.inseridos[0].obrigacao_id, sb.inseridos[0].status], ['c1', null, 'sem_match'])
+  assert.deepEqual(sb.baixas, [])
+})
+
+test('religarPendentes: PDF sem empresa passa a ser dela quando ela é cadastrada', async () => {
+  const sb = sbFalso({
+    documentos: [{ id: 'd1', cliente_id: null, nome_arquivo: 'folha_de_pagamento_mensal_11-2026_11-2026_60544208000101.pdf', clientes: null }],
+    obrigacoes: [{ id: 'o1', cliente_id: 'c1', competencia: '11/2026', titulo: 'Folha', status: 'pendente' }],
+  })
+  const from = sb.from
+  sb.from = (t) => (t === 'clientes'
+    ? { select: async () => ({ data: [{ id: 'c1', nome: 'ZAP', cnpj: '60544208000101' }], error: null }) }
+    : from(t))
+  const r = await f.religarPendentes(sb)
+  assert.deepEqual(r.map((x) => [x.cliente, x.status]), [['ZAP', 'baixado']])
+  assert.deepEqual(sb.updates[0].upd.cliente_id, 'c1')
+  assert.deepEqual(sb.updates[0].upd.obrigacao_id, 'o1')
 })

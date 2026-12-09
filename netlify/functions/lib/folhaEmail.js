@@ -9,6 +9,8 @@
 //   folha_de_pagamento_mensal_11-2026_11-2026_49096629000176.pdf
 //   dctf_web_-_guia_de_recolhimento_11-2026_60544208000101.pdf
 //   pgdas_-_guia_de_recolhimento_11-2026_49096629000176.pdf (e-mail do Simples)
+//   DAS do MEI (obrigação "DAS MEI - Guia" do OneFlow): nome ainda não visto num
+//   e-mail real; a regra aceita "pgmei", "das_mei", "mei" como palavra solta.
 // Cada arquivo vira um documento confirmado e vinculado à obrigação da
 // competência; os que são guia dão baixa (status 'concluido').
 // Painel do cliente: só a guia aparece sozinha (painel_exibicao 'guia'); os
@@ -27,7 +29,12 @@ const BUCKET = 'documentos'
 // preferido, 2 só se o e-mail não trouxe o 1.
 const PGDAS = /pgdas|\bdas\b/i
 const NAO_PGDAS = /parcel|mei/i
+// "mei" como palavra no nome do arquivo (o _ do OneFlow conta como separador).
+const MEI_ARQUIVO = /(^|[^a-z])(pg|das[_ -]*)?mei([^a-z]|$)/i
+const MEI_OBRIGACAO = /pgmei|\bmei\b|simei/i
 const REGRAS = [
+  // DAS do MEI: antes do Simples ("das_mei_..._simples_nacional" cairia na guia do PGDAS)
+  { re: MEI_ARQUIVO,                               obrigacao: MEI_OBRIGACAO, excluir: /parcel/i, rotulo: 'Guia do DAS MEI', baixa: true },
   // e-mail "Guia do Simples Nacional": antes das outras (o recibo do PGDAS não é recibo da folha)
   { re: /pgdas.*guia|guia.*simples/i,              obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Guia do DAS (Simples Nacional)', baixa: true },
   { re: /pgdas.*recibo/i,                          obrigacao: PGDAS, excluir: NAO_PGDAS, rotulo: 'Recibo do PGDAS-D',              baixa: false },
@@ -49,7 +56,7 @@ const IGNORAR = /emprestimos|credito_do_trabalhador|pensao_aliment/i
 const soDigitos = (s) => String(s || '').replace(/\D/g, '')
 
 // Guia a pagar (vai sozinha para o painel do cliente) × demais documentos.
-const ehGuia = (nome) => /guia|darf/i.test(String(nome || ''))
+const ehGuia = (nome) => /guia|darf/i.test(String(nome || '')) || MEI_ARQUIVO.test(String(nome || ''))
 const exibicaoNoPainel = (nome) => (ehGuia(nome) ? 'guia' : 'oculto')
 
 // Coluna que ainda não existe no banco (SQL não rodado).
@@ -90,6 +97,14 @@ async function darBaixa(supabase, r, regra, obrigs) {
   return { ...r, status: 'baixado' }
 }
 
+// Por que o PDF não foi ligado sozinho a uma obrigação (texto do resumo e de A revisar).
+function pendenciaDoArquivo({ cliente, cnpj, regra, competencia }) {
+  if (!cliente) return cnpj ? `CNPJ ${cnpj} não cadastrado no Gestor` : 'CNPJ não encontrado no nome do arquivo'
+  if (!regra) return 'tipo de arquivo não reconhecido'
+  if (!competencia) return 'competência não encontrada no nome do arquivo'
+  return `sem obrigação "${regra.rotulo}" em ${competencia}`
+}
+
 // arquivos: [{ nome, mime, base64 }] → [{ arquivo, status, cliente, obrigacao, motivo }]
 // status: 'baixado' | 'anexado_sem_baixa' | 'ja_importado' | 'sem_cliente' | 'sem_obrigacao' | 'ignorado' | 'erro'
 async function importarArquivos(supabase, { emailId, arquivos }) {
@@ -99,24 +114,24 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
     const r = { arquivo: nome }
     try {
       if (IGNORAR.test(nome)) { resultados.push({ ...r, status: 'ignorado', motivo: 'relatório auxiliar' }); continue }
-      const regra = REGRAS.find((x) => x.re.test(nome))
-      if (!regra) { resultados.push({ ...r, status: 'ignorado', motivo: 'tipo de arquivo não reconhecido' }); continue }
+      // Sem regra (tipo novo do OneFlow) ou sem empresa cadastrada o PDF não se
+      // perde: entra em Documentos › A revisar para alguém vincular à obrigação.
+      const regra = REGRAS.find((x) => x.re.test(nome)) || null
 
       const { cnpj, competencia } = lerNome(nome)
       const cliente = cnpj ? await acharCliente(supabase, cnpj) : null
-      if (!cliente) { resultados.push({ ...r, status: 'sem_cliente', motivo: `CNPJ ${cnpj || '?'} não cadastrado no Gestor` }); continue }
-      r.cliente = cliente.nome
+      if (cliente) { r.cliente = cliente.nome; r.clienteId = cliente.id }
 
-      r.clienteId = cliente.id
-      if (regra.declaracao) r.declaracao = regra.declaracao
-      const obrigs = competencia ? await acharObrigacoes(supabase, cliente.id, competencia, regra.obrigacao, regra.excluir) : []
+      if (regra?.declaracao && cliente) r.declaracao = regra.declaracao
+      const obrigs = cliente && regra && competencia
+        ? await acharObrigacoes(supabase, cliente.id, competencia, regra.obrigacao, regra.excluir) : []
       const obrig = obrigs[0] || null
       r.obrigacao = obrigs.length ? `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}` : null
 
       // Já importado: só segue se tinha ficado sem obrigação e agora ela existe
       // (o PDF chegou antes de a obrigação ser criada) — aí liga e dá a baixa.
-      const { data: jaTem } = await supabase.from('documentos').select('id, status')
-        .eq('cliente_id', cliente.id).eq('nome_arquivo', nome).limit(1)
+      const busca = supabase.from('documentos').select('id, status').eq('nome_arquivo', nome)
+      const { data: jaTem } = await (cliente ? busca.eq('cliente_id', cliente.id) : busca.is('cliente_id', null)).limit(1)
       if (jaTem && jaTem.length) {
         if (!(jaTem[0].status === 'sem_match' && obrig)) { resultados.push({ ...r, status: 'ja_importado' }); continue }
         const { error: errLiga } = await supabase.from('documentos')
@@ -135,17 +150,19 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
 
       const agora = new Date().toISOString()
       const exibicao = exibicaoNoPainel(nome)
+      const pendencia = pendenciaDoArquivo({ cliente, cnpj, regra, competencia })
       const linha = {
-        cliente_id: cliente.id,
+        cliente_id: cliente ? cliente.id : null,
         nome_arquivo: nome,
         storage_path: path,
         tipo_mime: arq.mime || 'application/pdf',
         tamanho_bytes: buf.length,
-        tipo_documento_sugerido: regra.rotulo,
+        tipo_documento_sugerido: regra ? regra.rotulo : 'Arquivo do OneFlow (tipo não reconhecido)',
         obrigacao_id: obrig ? obrig.id : null,
         status: obrig ? 'confirmado' : 'sem_match',
         confirmado_em: obrig ? agora : null,
-        observacao_ia: `Importado do e-mail do OneFlow (Gmail ${emailId || ''})`.trim(),
+        observacao_ia: [`Importado do e-mail do OneFlow${emailId ? ` (Gmail ${emailId})` : ''}`,
+          obrig ? null : `${pendencia}. Escolha a empresa e a obrigação e confirme.`].filter(Boolean).join('. '),
         painel_exibicao: exibicao,
       }
       const inserir = (l) => supabase.from('documentos').insert(l).select('id').single()
@@ -164,7 +181,8 @@ async function importarArquivos(supabase, { emailId, arquivos }) {
       r.exibicao = comExibicao ? exibicao : null
 
       if (!obrig) {
-        resultados.push({ ...r, status: 'sem_obrigacao', motivo: `sem obrigação "${regra.rotulo}" em ${competencia} — ficou em Documentos › A revisar` })
+        resultados.push({ ...r, status: cliente ? 'sem_obrigacao' : 'sem_cliente',
+          motivo: `${pendencia} — ficou em Documentos › A revisar para vincular a uma obrigação` })
         continue
       }
       resultados.push(await darBaixa(supabase, r, regra, obrigs))
@@ -211,18 +229,40 @@ async function religarPendentes(supabase) {
     .eq('status', 'sem_match').ilike('observacao_ia', '%OneFlow%')
   if (error) throw error
   const resultados = []
+  let clientes = null // só busca a lista se algum PDF estiver sem empresa
   for (const d of docs || []) {
     const nome = String(d.nome_arquivo || '')
     const r = { arquivo: nome, cliente: d.clientes?.nome || null }
     try {
       const regra = REGRAS.find((x) => x.re.test(nome))
-      const { competencia } = lerNome(nome)
-      if (!regra || !competencia) continue
-      const obrigs = await acharObrigacoes(supabase, d.cliente_id, competencia, regra.obrigacao, regra.excluir)
-      if (!obrigs.length) continue
+      const { cnpj, competencia } = lerNome(nome)
+      let clienteId = d.cliente_id
+      // PDF de empresa que não estava cadastrada: se agora está, passa a ser dela.
+      if (!clienteId) {
+        if (!cnpj) continue
+        if (!clientes) {
+          const { data, error: errCli } = await supabase.from('clientes').select('id, nome, cnpj')
+          if (errCli) throw errCli
+          clientes = data || []
+        }
+        const cliente = clientes.find((c) => soDigitos(c.cnpj) === cnpj)
+        if (!cliente) continue
+        clienteId = cliente.id
+        r.cliente = cliente.nome
+      }
+      const obrigs = regra && competencia
+        ? await acharObrigacoes(supabase, clienteId, competencia, regra.obrigacao, regra.excluir) : []
+      if (!obrigs.length) {
+        if (clienteId === d.cliente_id) continue
+        const { error: errCli } = await supabase.from('documentos').update({ cliente_id: clienteId }).eq('id', d.id)
+        if (errCli) throw errCli
+        resultados.push({ ...r, status: 'sem_obrigacao',
+          motivo: `empresa cadastrada; ${pendenciaDoArquivo({ cliente: true, regra, competencia })} — continua em Documentos › A revisar` })
+        continue
+      }
       r.obrigacao = `${obrigs.map((o) => o.titulo || o.tipo).join(' + ')} ${competencia}`
       const { error: errLiga } = await supabase.from('documentos')
-        .update({ obrigacao_id: obrigs[0].id, status: 'confirmado', confirmado_em: new Date().toISOString() })
+        .update({ cliente_id: clienteId, obrigacao_id: obrigs[0].id, status: 'confirmado', confirmado_em: new Date().toISOString() })
         .eq('id', d.id)
       if (errLiga) throw errLiga
       resultados.push(await darBaixa(supabase, r, regra, obrigs))
