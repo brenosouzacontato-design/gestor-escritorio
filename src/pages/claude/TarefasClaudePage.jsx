@@ -10,7 +10,7 @@ import { BotIcon, RefreshCwIcon, CheckIcon, XIcon, FileTextIcon, RotateCcwIcon, 
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
 import {
-  listarTarefasClaude, criarTarefaLivre, recusarTarefa, cancelarTarefa, tentarDeNovo, aprovarTarefa, abrirArquivo,
+  listarTarefasClaude, criarTarefaLivre, recusarTarefa, cancelarTarefa, tentarDeNovo, aprovarTarefa, concluirManual, abrirArquivo,
   listarAgendasClaude, salvarAgendaClaude, excluirAgendaClaude,
 } from '../../lib/tarefasRobo'
 
@@ -283,7 +283,16 @@ function LinhaTarefa({ t, onMudou }) {
               <button className="btn btn-sm" disabled={ocupado} onClick={() => acao(cancelarTarefa, 'Cancelada')}><XIcon size={13} /> Cancelar</button>
             )}
             {t.status === 'erro' && (
-              <button className="btn btn-sm" disabled={ocupado} onClick={() => acao(tentarDeNovo, 'Voltou para a fila')}><RotateCcwIcon size={13} /> Tentar de novo</button>
+              <>
+                <button className="btn btn-sm" disabled={ocupado}
+                  onClick={() => acao(concluirManual, 'Marcada como feita', 'Marcar como feita? Use quando o trabalho já está certo no OneFlow (confira o resumo). Nada é refeito.')}>
+                  <CheckIcon size={13} /> Já foi feita
+                </button>
+                <button className="btn btn-sm" disabled={ocupado}
+                  onClick={() => acao(tentarDeNovo, 'Voltou para a fila', t.aprovado_em ? 'Tentar de novo? O Claude vai preparar tudo outra vez e pedir nova aprovação. Se o resumo diz que já gravou, use "Já foi feita".' : null)}>
+                  <RotateCcwIcon size={13} /> Tentar de novo
+                </button>
+              </>
             )}
           </div>
         </div>

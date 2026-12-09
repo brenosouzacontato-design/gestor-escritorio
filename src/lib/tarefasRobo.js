@@ -47,6 +47,7 @@ export const criarTarefas = (clienteIds, competencia, tipo = 'relatorio_folha', 
 export const cancelarTarefa = (id) => chamar('cancelar', { id })
 export const tentarDeNovo = (id) => chamar('tentar_de_novo', { id })
 export const aprovarTarefa = (id) => chamar('aprovar', { id })
+export const concluirManual = (id) => chamar('concluir_manual', { id })
 
 export async function abrirArquivo(id, n = 0) {
   const { url } = await chamar('arquivo', { id, n })

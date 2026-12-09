@@ -76,3 +76,10 @@ test('somarUso acumula as rodadas e ignora lixo', () => {
   assert.deepEqual(somarUso(null, {}), {})
   assert.deepEqual(somarUso([], { segundos: -5 }), {})
 })
+
+test('linhasDocumentos deixa o print de comprovação fora dos documentos', () => {
+  const arq = [{ path: 'p1', nome: 'r.pdf', mime: 'application/pdf' }, { path: 'p2', nome: 'tela.png', mime: 'image/png' }]
+  const l = linhasDocumentos({ cliente_id: 'c', tipo: 'livre' }, arq, 'agora')
+  assert.equal(l.length, 1)
+  assert.equal(l[0].storage_path, 'p1')
+})

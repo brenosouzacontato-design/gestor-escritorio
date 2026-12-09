@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync } 
 import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  montarPrompt, lerResultado, lerSaidaClaude, arquivosDaEntrega, argsClaude, configMcp, aspasWindows, lerEnv, mimeDe,
+  montarPrompt, lerResultado, lerSaidaClaude, arquivosDaEntrega, entregaFinal, argsClaude, configMcp, aspasWindows, lerEnv, mimeDe,
   EXTENSOES_CONFERENCIA,
 } from './lib.mjs'
 
@@ -170,11 +170,14 @@ async function processar(t) {
     return log(`✖ ${empresa}: ${res.mensagem}`)
   }
 
-  const { arquivos, faltando } = arquivosDaEntrega(pastaTarefa, res.arquivos)
-  // tarefa livre pode ser só uma conferência: a resposta é o resumo, sem arquivo
-  if (!arquivos.length && t.tipo === 'livre' && !res.arquivos.length) {
-    await gestor('concluir', { id: t.id, arquivos: [], ...meta })
-    return log(`✔ ${empresa}: concluída sem arquivo${uso ? ` · ${uso.segundos}s, ${uso.passos} passos` : ''}`)
+  const livre = t.tipo === 'livre'
+  const { arquivos, faltando } = entregaFinal(pastaTarefa, res.arquivos, { livre })
+  const aviso = faltando.length ? `não achei no PC: ${faltando.join(', ')}` : undefined
+  // tarefa livre: o Claude disse "ok" (já gravou no OneFlow, por exemplo); arquivo
+  // que faltar não desfaz o trabalho: conclui e avisa, em vez de marcar erro
+  if (!arquivos.length && livre) {
+    await gestor('concluir', { id: t.id, arquivos: [], aviso, ...meta })
+    return log(`✔ ${empresa}: concluída sem arquivo${aviso ? ` (${aviso})` : ''}${uso ? ` · ${uso.segundos}s, ${uso.passos} passos` : ''}`)
   }
   if (!arquivos.length) {
     await gestor('marcar', { id: t.id, status: 'erro', mensagem: `O Claude disse que terminou, mas não há arquivo baixado${faltando.length ? ` (${faltando.join(', ')})` : ''}.`, ...meta })
@@ -185,7 +188,7 @@ async function processar(t) {
     if (statSync(a).size === 0) continue
     subidos.push(await subir(t.id, a, n))
   }
-  const r = await gestor('concluir', { id: t.id, arquivos: subidos, ...meta })
+  const r = await gestor('concluir', { id: t.id, arquivos: subidos, aviso, ...meta })
   log(`✔ ${empresa}: ${subidos.length} arquivo(s)${r.baixa ? ', obrigação concluída' : ''}${meta.uso ? ` · ${meta.uso.segundos}s, ${meta.uso.passos} passos` : ''}`)
 }
 

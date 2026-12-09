@@ -11,6 +11,8 @@
 //   (executor 'claude' = Claude no PC do escritório, deploy/claude-worker/; supabase-schema-tarefas-claude.sql)
 //   POST { acao: 'cancelar', id }                              → { ok }   (só enquanto 'na_fila')
 //   POST { acao: 'tentar_de_novo', id }                        → { tarefa }  (tarefa com erro volta para a fila)
+//   POST { acao: 'concluir_manual', id }                       → { tarefa }  (erro → ok: o trabalho já foi feito,
+//                                                                 só a entrega falhou; dá baixa na obrigação se pedida)
 //   POST { acao: 'arquivo', id, n? }                           → { url, nome }  (link assinado, 10 min; n = qual dos arquivos)
 //   POST { acao: 'aprovar', id }                               → { tarefa }  (aguardando_aprovacao → volta para o Claude concluir)
 //
@@ -202,6 +204,28 @@ async function executar(p, event, sb) {
         // aprovação vale para o que foi conferido: depois de um erro, o Claude prepara de novo e pede outra
         .update({ status: 'na_fila', robo_mensagem: null, atualizado_em: new Date().toISOString(),
           ...(t.aprovado_em ? { aprovado_em: null, aprovado_por: null, sessao_claude: null } : {}) })
+        .eq('id', t.id).eq('status', 'erro').select('*'))
+      if (!nova) throw new ErroHttp(409, 'A tarefa mudou enquanto isso; atualize a tela.')
+      return { tarefa: nova }
+    }
+
+    // O Claude fez o trabalho no OneFlow mas a tarefa terminou em erro (ex.: só
+    // faltou o arquivo). "Tentar de novo" refaria a gravação; isto só fecha a tarefa.
+    case 'concluir_manual': {
+      const t = await tarefa(sb, p.id)
+      if (t.status !== 'erro') throw new ErroHttp(409, 'Só tarefa com erro pode ser marcada como feita.')
+      const usuario = await usuarioEscritorio(event)
+      const ts = new Date().toISOString()
+      let baixa = false
+      if (t.dar_baixa && t.obrigacao_id) {
+        const r = await ok(sb.from('obrigacoes').update({ status: 'concluido', updated_at: ts })
+          .eq('id', t.obrigacao_id).neq('status', 'concluido').select('id'))
+        baixa = r.length > 0
+      }
+      const quem = usuario && usuario.email ? ` por ${usuario.email}` : ''
+      const [nova] = await ok(sb.from('tarefas_robo')
+        .update({ status: 'ok', robo_mensagem: `Marcada como feita${quem}${baixa ? ' · obrigação concluída' : ''}. Antes: ${t.robo_mensagem || 'erro'}`.slice(0, 500),
+          atualizado_em: ts })
         .eq('id', t.id).eq('status', 'erro').select('*'))
       if (!nova) throw new ErroHttp(409, 'A tarefa mudou enquanto isso; atualize a tela.')
       return { tarefa: nova }

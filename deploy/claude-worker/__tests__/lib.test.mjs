@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   fmtCnpj, preencher, montarPrompt, lerResultado, lerSaidaClaude, arquivosDaEntrega,
-  argsClaude, configMcp, aspasWindows, lerEnv, mimeDe, EXTENSOES_CONFERENCIA,
+  argsClaude, configMcp, aspasWindows, lerEnv, mimeDe, EXTENSOES_CONFERENCIA, entregaFinal,
 } from '../lib.mjs'
 
 const tarefa = {
@@ -118,4 +118,21 @@ test('arquivosDaEntrega com extensões de conferência acha o print', () => {
   writeFileSync(join(d, 'navegador', 'conferencia.png'), 'x')
   assert.equal(arquivosDaEntrega(d, ['conferencia.png']).arquivos.length, 0)
   assert.equal(arquivosDaEntrega(d, ['conferencia.png'], EXTENSOES_CONFERENCIA).arquivos.length, 1)
+})
+
+test('entregaFinal: na livre, o print listado vale como comprovante', () => {
+  const d = mkdtempSync(join(tmpdir(), 'cw-'))
+  mkdirSync(join(d, 'navegador'))
+  writeFileSync(join(d, 'navegador', 'apos-finalizar.png'), 'x')
+  writeFileSync(join(d, 'navegador', 'recibo.pdf'), 'x')
+  const livre = entregaFinal(d, ['apos-finalizar.png'], { livre: true })
+  assert.equal(livre.arquivos.length, 1)
+  assert.deepEqual(livre.faltando, [])
+  // fora da livre continua exigindo documento
+  assert.equal(entregaFinal(d, ['apos-finalizar.png']).arquivos.length, 0)
+  const misto = entregaFinal(d, ['recibo.pdf', 'apos-finalizar.png', 'sumiu.pdf'], { livre: true })
+  assert.equal(misto.arquivos.length, 2)
+  assert.deepEqual(misto.faltando, ['sumiu.pdf'])
+  // sem lista: só documentos, nunca os prints de cada passo
+  assert.equal(entregaFinal(d, [], { livre: true }).arquivos.length, 1)
 })
