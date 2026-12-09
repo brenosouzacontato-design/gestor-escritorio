@@ -1,0 +1,96 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import {
+  fmtCnpj, preencher, montarPrompt, lerResultado, lerSaidaClaude, arquivosDaEntrega,
+  argsClaude, configMcp, aspasWindows, lerEnv, mimeDe,
+} from '../lib.mjs'
+
+const tarefa = {
+  id: '11111111-2222-3333-4444-555555555555', tipo: 'relatorio_folha', competencia: '10/2026',
+  clientes: { nome: 'Padaria Boa Ltda', cnpj: '11222333000181' },
+}
+
+test('fmtCnpj formata 14 dígitos', () => {
+  assert.equal(fmtCnpj('11222333000181'), '11.222.333/0001-81')
+})
+
+test('preencher para em variável desconhecida', () => {
+  assert.equal(preencher('a {x} b', { x: 1 }), 'a 1 b')
+  assert.throws(() => preencher('{empresa}', {}), /desconhecida/)
+  assert.equal(preencher('{\n  "status": 1 }', {}), '{\n  "status": 1 }') // JSON do modelo passa intacto
+})
+
+test('montarPrompt: relatório da folha, só consulta', () => {
+  const p = montarPrompt(tarefa, { pastaTarefa: 'C:/t', urlOneflow: 'https://app.omie.com.br/' })
+  assert.match(p, /Padaria Boa Ltda/)
+  assert.match(p, /11\.222\.333\/0001-81/)
+  assert.match(p, /10\/2026/)
+  assert.match(p, /Não confirme, salve, calcule/)
+  assert.match(p, /resultado\.json/)
+  assert.doesNotMatch(p, /\{empresa\}|\{competencia\}/)
+})
+
+test('montarPrompt: instrução, aprovação pendente e aprovada', () => {
+  const t = { ...tarefa, instrucao: 'Só o resumo geral', exige_aprovacao: true }
+  assert.match(montarPrompt(t, { pastaTarefa: 'x', urlOneflow: 'u' }), /Só o resumo geral[\s\S]*PARE ANTES/)
+  const ap = { ...t, aprovado_em: '2026-12-09T10:00:00Z', aprovado_por: 'ana@x' }
+  assert.match(montarPrompt(ap, { pastaTarefa: 'x', urlOneflow: 'u' }), /APROVADA por ana@x/)
+})
+
+test('montarPrompt recusa empresa sem CNPJ e tipo sem modelo', () => {
+  assert.throws(() => montarPrompt({ ...tarefa, clientes: { nome: 'X' } }, { pastaTarefa: 'x', urlOneflow: 'u' }), /CNPJ/)
+  assert.throws(() => montarPrompt({ ...tarefa, tipo: 'nao_existe' }, { pastaTarefa: 'x', urlOneflow: 'u' }), /Sem modelo/)
+  assert.throws(() => montarPrompt({ ...tarefa, tipo: '../x' }, { pastaTarefa: 'x', urlOneflow: 'u' }), /inválido/)
+})
+
+test('lerResultado tolera cercas e BOM, e nunca lança', () => {
+  const r = lerResultado('\uFEFF```json\n{"status":"ok","resumo":"feito","arquivos":["C:/x/folha.pdf"]}\n```')
+  assert.equal(r.status, 'ok')
+  assert.deepEqual(r.arquivos, ['folha.pdf'])
+  assert.equal(lerResultado('lixo').status, 'erro')
+  assert.equal(lerResultado('{"status":"talvez"}').status, 'erro')
+})
+
+test('lerSaidaClaude pega sessão e custo', () => {
+  const s = lerSaidaClaude('aviso qualquer\n{"type":"result","is_error":false,"result":"ok","session_id":"abc","total_cost_usd":0.42}')
+  assert.deepEqual(s, { sessao: 'abc', custo: 0.42, erro: false, texto: 'ok' })
+  assert.equal(lerSaidaClaude('').erro, true)
+})
+
+test('arquivosDaEntrega: listados ou, sem lista, todos os documentos', () => {
+  const d = mkdtempSync(join(tmpdir(), 'cw-'))
+  mkdirSync(join(d, 'navegador', 'sub'), { recursive: true })
+  writeFileSync(join(d, 'navegador', 'sub', 'folha.pdf'), 'x')
+  writeFileSync(join(d, 'navegador', 'tela.png'), 'x')
+  writeFileSync(join(d, 'resultado.json'), '{}')
+  assert.equal(arquivosDaEntrega(d, ['folha.pdf']).arquivos.length, 1)
+  assert.deepEqual(arquivosDaEntrega(d, ['outro.pdf']).faltando, ['outro.pdf'])
+  const tudo = arquivosDaEntrega(d, []).arquivos
+  assert.equal(tudo.length, 1) // png e resultado.json ficam de fora
+})
+
+test('argsClaude restringe ferramentas e retoma sessão', () => {
+  const a = argsClaude({ mcpConfig: 'm.json', maxTurnos: 10, sessao: 's1', pastaTarefa: 'p' })
+  assert.ok(a.includes('--strict-mcp-config'))
+  assert.equal(a[a.indexOf('--resume') + 1], 's1')
+  assert.ok(a.indexOf('Bash') > a.indexOf('--disallowedTools'))
+  assert.ok(!argsClaude({ mcpConfig: 'm', maxTurnos: 1, pastaTarefa: 'p' }).includes('--resume'))
+})
+
+test('configMcp usa cmd /c no Windows', () => {
+  const w = configMcp({ perfil: 'P', pastaNavegador: 'N', windows: true }).mcpServers.playwright
+  assert.equal(w.command, 'cmd')
+  assert.deepEqual(w.args.slice(0, 3), ['/c', 'npx', '-y'])
+  assert.ok(w.args.includes('--user-data-dir'))
+  assert.equal(configMcp({ perfil: 'P', pastaNavegador: 'N', windows: false }).mcpServers.playwright.command, 'npx')
+})
+
+test('aspasWindows, lerEnv e mimeDe', () => {
+  assert.equal(aspasWindows('C:\\Program Files\\x'), '"C:\\Program Files\\x"')
+  assert.equal(aspasWindows('-p'), '-p')
+  assert.deepEqual(lerEnv('# c\nA=1\nB = "dois"\n'), { A: '1', B: 'dois' })
+  assert.equal(mimeDe('a.PDF'), 'application/pdf')
+})
