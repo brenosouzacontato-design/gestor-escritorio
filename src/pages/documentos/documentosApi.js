@@ -490,17 +490,37 @@ export async function confirmarDocumento(documentoId, { clienteId, candidato }) 
   perguntarAvisoPainel(clienteId);
 }
 
+// "Só vincular à obrigação" da aba "A revisar": o documento fica ligado à
+// obrigação (aparece nos anexos dela) sem concluir nada — para relatórios que
+// não dão baixa, ou que o importador do OneFlow não conseguiu ligar sozinho.
+export async function vincularDocumentoAObrigacao(documentoId, { clienteId, obrigacaoId }) {
+  const { error } = await supabase
+    .from('documentos')
+    .update({
+      cliente_id: clienteId || null,
+      obrigacao_id: obrigacaoId,
+      etapa_obrigacao_id: null,
+      tarefa_id: null,
+      status: 'confirmado',
+      confirmado_em: new Date().toISOString(),
+    })
+    .eq('id', documentoId);
+  if (error) throw error;
+  perguntarAvisoPainel(clienteId);
+}
+
 // Botão "Criar tarefa" da aba "A revisar": a tarefa nova (em aberto) já foi
 // criada pelo NovaTarefaModal; aqui o documento sai da fila. Se havia um
 // "Dar baixa em" escolhido, a baixa é aplicada normalmente (confirmarDocumento
 // / pagarGuiaComComprovante). O arquivo fica anexado à tarefa nova, exceto
 // quando já pertence a outra tarefa ou virou comprovante de uma guia.
-export async function criarTarefaDeDocumento(documentoId, { clienteId, candidato, guiaId, tarefaId }) {
+export async function criarTarefaDeDocumento(documentoId, { clienteId, candidato, guiaId, tarefaId, obrigacaoId }) {
   if (guiaId) {
     await pagarGuiaComComprovante(documentoId, guiaId);
     return;
   }
-  await confirmarDocumento(documentoId, { clienteId, candidato });
+  if (obrigacaoId) await vincularDocumentoAObrigacao(documentoId, { clienteId, obrigacaoId });
+  else await confirmarDocumento(documentoId, { clienteId, candidato });
   if (candidato?.tipo === 'tarefa') return;
   const { error } = await supabase.from('documentos').update({ tarefa_id: tarefaId }).eq('id', documentoId);
   if (error) throw error;

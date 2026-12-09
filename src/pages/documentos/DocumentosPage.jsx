@@ -8,7 +8,7 @@ import NovaTarefaModal from '../../components/NovaTarefaModal'
 import {
   uploadArquivo, listarCandidatos, identificarDocumento, criarDocumento, confirmarDocumento,
   listarDocumentosConfirmados, listarDocumentosPendentes, excluirDocumento,
-  abrirLinkAssinado, itemResolvido, listarUploadsWhatsapp, listarGuiasEmAberto, pagarGuiaComComprovante, criarTarefaDeDocumento,
+  abrirLinkAssinado, itemResolvido, listarUploadsWhatsapp, listarGuiasEmAberto, pagarGuiaComComprovante, criarTarefaDeDocumento, vincularDocumentoAObrigacao,
 } from './documentosApi'
 
 const ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp'
@@ -263,6 +263,7 @@ export default function DocumentosPage({ arquivosIniciais = null, onArquivosInic
 // (whatsapp-webhook.js), que não têm ninguém na tela pra confirmar na hora.
 function AbaRevisar() {
   const clientes = useStore((s) => s.clientes)
+  const obrigacoes = useStore((s) => s.obrigacoes)
   const fetchObrigacoes = useStore((s) => s.fetchObrigacoes)
   const fetchTarefas = useStore((s) => s.fetchTarefas)
   const { show } = useToast()
@@ -312,6 +313,12 @@ function AbaRevisar() {
     const sel = selecoes[doc.id] || {}
     setProcessando(doc.id)
     try {
+      if ((sel.candidatoId || '').startsWith('obrig:')) {
+        await vincularDocumentoAObrigacao(doc.id, { clienteId: sel.clienteId || null, obrigacaoId: sel.candidatoId.slice(6) })
+        setDocs((prev) => prev.filter((d) => d.id !== doc.id))
+        show?.('Documento vinculado à obrigação, sem dar baixa.')
+        return
+      }
       if ((sel.candidatoId || '').startsWith('guia:')) {
         const guiaId = sel.candidatoId.slice(5)
         await pagarGuiaComComprovante(doc.id, guiaId)
@@ -337,13 +344,15 @@ function AbaRevisar() {
   const tarefaCriada = async (doc, tarefa) => {
     const sel = selecoes[doc.id] || {}
     const guiaId = (sel.candidatoId || '').startsWith('guia:') ? sel.candidatoId.slice(5) : null
-    const candidato = !guiaId && sel.candidatoId ? candidatos.find((c) => c.id === sel.candidatoId) : null
-    await criarTarefaDeDocumento(doc.id, { clienteId: sel.clienteId || tarefa.cliente_id || null, candidato, guiaId, tarefaId: tarefa.id })
+    const obrigacaoId = (sel.candidatoId || '').startsWith('obrig:') ? sel.candidatoId.slice(6) : null
+    const candidato = !guiaId && !obrigacaoId && sel.candidatoId ? candidatos.find((c) => c.id === sel.candidatoId) : null
+    await criarTarefaDeDocumento(doc.id, { clienteId: sel.clienteId || tarefa.cliente_id || null, candidato, guiaId, tarefaId: tarefa.id, obrigacaoId })
     setDocs((prev) => prev.filter((d) => d.id !== doc.id))
     if (guiaId) setGuias((prev) => prev.filter((g) => g.id !== guiaId))
     await Promise.all([fetchObrigacoes(), fetchTarefas(), listarCandidatos().then(setCandidatos)])
     show?.(guiaId ? 'Tarefa criada e guia marcada como paga.'
       : candidato ? 'Tarefa criada e baixa aplicada.'
+      : obrigacaoId ? 'Tarefa criada e documento vinculado à obrigação.'
       : 'Tarefa criada com o documento anexado.')
   }
 
@@ -373,12 +382,14 @@ function AbaRevisar() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <p style={{ fontSize: 12, color: 'var(--text3)' }}>
-        Documentos identificados automaticamente (upload manual não confirmado, ou chegados pelo grupo "Documentos" do WhatsApp) — confira a sugestão da IA e confirme pra dar baixa.
+        Documentos identificados automaticamente (upload manual não confirmado, chegados pelo grupo "Documentos" do WhatsApp ou PDFs do e-mail do OneFlow que não acharam a obrigação) — confira a sugestão e confirme pra dar baixa, ou escolha "Só vincular à obrigação" para anexar sem concluir.
       </p>
       {docs.map((doc) => {
         const sel = selecoes[doc.id] || { clienteId: '', candidatoId: '' }
         const guiasCliente = guias.filter((g) => g.clienteId === sel.clienteId)
         const ehPagamento = (sel.candidatoId || '').startsWith('guia:')
+        const ehVinculo = (sel.candidatoId || '').startsWith('obrig:')
+        const obrigacoesCliente = sel.clienteId ? obrigacoes.filter((o) => o.cliente_id === sel.clienteId) : []
         return (
           <div key={doc.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r-lg)', padding: '12px 14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
@@ -402,11 +413,11 @@ function AbaRevisar() {
                 </select>
               </div>
               <div>
-                <div style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 3, textTransform: 'uppercase', letterSpacing: .4 }}>Dar baixa em</div>
+                <div style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 3, textTransform: 'uppercase', letterSpacing: .4 }}>Dar baixa ou vincular em</div>
                 <select value={sel.candidatoId} onChange={(e) => atualizarSelecao(doc.id, 'candidatoId', e.target.value)} disabled={!sel.clienteId}
                   style={{ width: '100%', fontSize: 12, padding: '6px 8px', opacity: sel.clienteId ? 1 : .6 }}>
                   <option value="">Nenhuma correspondência</option>
-                  <OpcoesCandidatos candidatos={candidatos.filter((c) => c.clienteId === sel.clienteId)} guias={guiasCliente} />
+                  <OpcoesCandidatos candidatos={candidatos.filter((c) => c.clienteId === sel.clienteId)} guias={guiasCliente} obrigacoesVincular={obrigacoesCliente} />
                 </select>
               </div>
             </div>
@@ -420,12 +431,12 @@ function AbaRevisar() {
                 <Trash2Icon size={13} color="var(--danger)" /> Excluir
               </button>
               <button className="btn btn-ghost btn-sm" onClick={() => setDocTarefa(doc)} disabled={processando === doc.id}
-                title={sel.candidatoId ? 'Cria uma tarefa nova e também aplica a baixa escolhida' : 'Cria uma tarefa nova com este documento anexado'}>
-                <ListPlusIcon size={13} /> {sel.candidatoId ? 'Baixa + tarefa' : 'Criar tarefa'}
+                title={ehVinculo ? 'Cria uma tarefa nova e vincula o documento à obrigação escolhida' : sel.candidatoId ? 'Cria uma tarefa nova e também aplica a baixa escolhida' : 'Cria uma tarefa nova com este documento anexado'}>
+                <ListPlusIcon size={13} /> {ehVinculo ? 'Vincular + tarefa' : sel.candidatoId ? 'Baixa + tarefa' : 'Criar tarefa'}
               </button>
               <button className="btn btn-accent btn-sm" onClick={() => confirmar(doc)} disabled={processando === doc.id}>
                 {sel.candidatoId ? <SearchCheckIcon size={13} /> : <ArchiveIcon size={13} />}
-                {processando === doc.id ? 'Confirmando...' : ehPagamento ? 'Confirmar pagamento da guia' : sel.candidatoId ? 'Confirmar e dar baixa' : 'Confirmar (arquivar)'}
+                {processando === doc.id ? 'Confirmando...' : ehPagamento ? 'Confirmar pagamento da guia' : ehVinculo ? 'Vincular à obrigação' : sel.candidatoId ? 'Confirmar e dar baixa' : 'Confirmar (arquivar)'}
               </button>
             </div>
           </div>

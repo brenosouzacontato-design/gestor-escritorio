@@ -35,12 +35,10 @@ async function processarThread(supabase, threadId) {
     resultados.push(...await importarArquivos(supabase, { emailId: m.id, arquivos }))
   }
 
-  // Marca a conversa quando nada deu erro e nenhum arquivo ficou sem tipo
-  // conhecido. Pendências de cadastro
-  // (sem_cliente / sem_obrigacao) também marcam: o arquivo ficou registrado e
-  // aparece no resumo pra alguém resolver.
-  const travar = resultados.some((r) => r.status === 'erro' ||
-    (r.status === 'ignorado' && /não reconhecido/.test(r.motivo || '')))
+  // Marca a conversa quando nada deu erro. Pendências (sem_cliente,
+  // sem_obrigacao, tipo não reconhecido) também marcam: o PDF ficou salvo em
+  // Documentos › A revisar e aparece no resumo pra alguém vincular.
+  const travar = resultados.some((r) => r.status === 'erro')
   return { assunto: mensagens[0]?.assunto || '', marcar: !travar && resultados.length > 0, resultados }
 }
 
