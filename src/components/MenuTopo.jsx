@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   LayoutDashboardIcon, SparklesIcon, AppWindowIcon, ClipboardCheckIcon, CheckSquareIcon, CalendarDaysIcon, BellIcon,
   UsersIcon, TargetIcon, SunIcon, PaperclipIcon, MonitorIcon, CircleDollarSignIcon, BanknoteIcon, CalculatorIcon, RefreshCwIcon,
-  ReceiptIcon, FileSignatureIcon, LayersIcon, FileBadgeIcon, ShieldCheckIcon, ChevronDownIcon, SearchIcon, MenuIcon, XIcon, SendIcon, ReceiptTextIcon, BadgeCheckIcon, UserPlusIcon, Building2Icon, MessagesSquareIcon, AlarmClockIcon, LayoutGridIcon,
+  ReceiptIcon, FileSignatureIcon, LayersIcon, FileBadgeIcon, ShieldCheckIcon, ChevronDownIcon, SearchIcon, MenuIcon, XIcon, SendIcon, ReceiptTextIcon, BadgeCheckIcon, UserPlusIcon, Building2Icon, MessagesSquareIcon, AlarmClockIcon, LayoutGridIcon, BotIcon,
 }  from 'lucide-react'
 import { useStore } from '../store'
 
@@ -48,6 +48,7 @@ export const GRUPOS = [
   { id: 'mais', nome: 'Mais', itens: [
     { id: 'overview',   label: 'Painel',       desc: 'Resumo do dia',                 Icon: LayoutDashboardIcon },
     { id: 'assessor',   label: 'Assessor',     desc: 'Prioridades e notícias',        Icon: SparklesIcon },
+    { id: 'claude',     label: 'Tarefas do Claude', desc: 'Pedir ao Claude no OneFlow, agendar e aprovar', Icon: BotIcon },
     { id: 'central',    label: 'Central',      desc: 'Atalhos e sistemas',            Icon: AppWindowIcon },
     { id: 'notificacoes', label: 'Notificações', desc: 'Avisos enviados',             Icon: BellIcon },
   ]},

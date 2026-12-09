@@ -36,6 +36,7 @@ import NfseEmissaoPage from './pages/nfse/NfseEmissaoPage'
 import NfseMeiPage from './pages/nfse/NfseMeiPage'
 import NfseAgendamentosPage from './pages/nfse/NfseAgendamentosPage'
 import AssessorPage from './pages/assessor/AssessorPage'
+import TarefasClaudePage from './pages/claude/TarefasClaudePage'
 import AgendaPage from './pages/agenda/AgendaPage'
 import HojePage from './pages/hoje/HojePage'
 import LicenciamentoPage from './pages/licenciamento/LicenciamentoPage'
@@ -239,6 +240,7 @@ export default function App() {
       case 'pedidosnfe': return <PedidosNfePage />
       case 'admissoes': return <AdmissoesPage />
       case 'assessor': return <AssessorPage onNavigate={navigate} />
+      case 'claude': return <TarefasClaudePage />
       case 'agenda': return <AgendaPage />
       case 'licenciamento': return <LicenciamentoPage />
       case 'central': return <Central />

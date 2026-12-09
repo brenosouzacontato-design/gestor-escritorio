@@ -5,8 +5,11 @@
 // x-worker-token = CLAUDE_WORKER_TOKEN (variável do Netlify, 24+ caracteres).
 // Só mexe em tarefas_robo com executor = 'claude'. Ver docs/tarefas-claude.md.
 //
-//   POST { acao: 'pegar' }                     → { tarefa | null }  (a mais antiga na fila, já 'processando')
-//   POST { acao: 'marcar', id, status?, mensagem?, resumo?, sessao_claude?, custo_usd? } → { ok }
+//   POST { acao: 'pegar' }                     → { tarefa | null }  (a mais antiga na fila, já 'processando';
+//                                                 antes cria as tarefas das agendas mensais vencidas e
+//                                                 pula as agendadas para depois)
+//   POST { acao: 'marcar', id, status?, mensagem?, resumo?, sessao_claude?, custo_usd?, arquivos? } → { ok }
+//                                                 (arquivos só com status 'aguardando_aprovacao': print da conferência)
 //   POST { acao: 'upload', id, nome, n? }      → { path, url }  (PUT do arquivo direto no storage)
 //   POST { acao: 'concluir', id, resumo?, arquivos: [{path,nome,tamanho}], sessao_claude?, custo_usd? }
 //                                              → { ok, documentos: n, baixa: bool }
@@ -15,6 +18,7 @@
 const { createClient } = require('@supabase/supabase-js')
 const {
   STATUS_DO_WORKER, tokenConfere, caminhoArquivo, validarArquivos, linhasDocumentos,
+  proximaExecucao, competenciaDaAgenda,
 } = require('./lib/tarefasClaude')
 
 const BUCKET = 'documentos'
@@ -47,6 +51,7 @@ function uuid(v) {
 async function ok(q) {
   const { data, error } = await q
   if (error) {
+    if (/agendada_para|tarefas_claude_agenda|agenda_id/.test(error.message || '')) throw new ErroHttp(500, 'Rode supabase-schema-tarefas-claude-livre.sql no Supabase.')
     if (/executor|aguardando_aprovacao|arquivos/.test(error.message || '')) throw new ErroHttp(500, 'Rode supabase-schema-tarefas-claude.sql no Supabase.')
     throw new ErroHttp(500, error.message)
   }
@@ -77,12 +82,37 @@ async function reabrirTravadas(sb) {
   }
 }
 
+// Agendas mensais vencidas viram tarefas (uma por empresa). O update com o
+// proxima_em antigo no filtro garante que duas chamadas juntas não dupliquem.
+async function rodarAgendas(sb) {
+  const ts = agora()
+  const vencidas = await ok(sb.from('tarefas_claude_agenda').select('*').eq('ativo', true).lte('proxima_em', ts).limit(20))
+  let criadas = 0
+  for (const a of vencidas) {
+    const proxima = proximaExecucao(a.dia_mes, String(a.hora).slice(0, 5), new Date())
+    const marcou = await ok(sb.from('tarefas_claude_agenda')
+      .update({ proxima_em: proxima, ultima_em: ts, atualizado_em: ts })
+      .eq('id', a.id).eq('proxima_em', a.proxima_em).select('id'))
+    if (!marcou.length) continue
+    const comp = competenciaDaAgenda(a.competencia_ref, a.proxima_em)
+    const linhas = (a.cliente_ids || []).map((cliente_id) => ({
+      tipo: 'livre', executor: 'claude', exige_aprovacao: true, cliente_id, competencia: comp,
+      titulo: a.titulo, instrucao: a.instrucao, agenda_id: a.id, criado_por: a.criado_por || 'agenda',
+    }))
+    if (linhas.length) criadas += (await ok(sb.from('tarefas_robo').insert(linhas).select('id'))).length
+  }
+  return criadas
+}
+
 async function executar(p, sb) {
   switch (p.acao) {
     case 'pegar': {
       await reabrirTravadas(sb)
+      await rodarAgendas(sb)
       const fila = await ok(sb.from('tarefas_robo').select(SELECT)
-        .eq('executor', 'claude').eq('status', 'na_fila').order('criado_em', { ascending: true }).limit(5))
+        .eq('executor', 'claude').eq('status', 'na_fila')
+        .or(`agendada_para.is.null,agendada_para.lte.${agora()}`)
+        .order('criado_em', { ascending: true }).limit(5))
       for (const t of fila) {
         const ts = agora()
         const pegou = await ok(sb.from('tarefas_robo').update({
@@ -106,6 +136,11 @@ async function executar(p, sb) {
       if (p.resumo != null) patch.resumo = String(p.resumo).slice(0, 4000) || null
       if (p.sessao_claude) patch.sessao_claude = String(p.sessao_claude).slice(0, 100)
       if (Number.isFinite(Number(p.custo_usd)) && p.custo_usd != null) patch.custo_usd = Number(p.custo_usd)
+      if (p.arquivos != null && p.status === 'aguardando_aprovacao') {
+        const { arquivos, erro } = validarArquivos(t.id, p.arquivos)
+        if (erro) throw new ErroHttp(400, erro)
+        patch.arquivos = arquivos
+      }
       await ok(sb.from('tarefas_robo').update(patch).eq('id', t.id).eq('status', 'processando'))
       return { ok: true }
     }

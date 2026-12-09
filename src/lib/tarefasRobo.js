@@ -52,3 +52,21 @@ export async function abrirArquivo(id, n = 0) {
   const { url } = await chamar('arquivo', { id, n })
   window.open(url, '_blank', 'noopener')
 }
+
+// ── Tarefas do Claude em texto livre (tela Tarefas do Claude) ─────────────
+export const listarTarefasClaude = (filtro = 'abertas') => chamar('listar_claude', { filtro }).then((r) => r.tarefas)
+
+// uma tarefa por empresa; agendadaPara = ISO (vazio = assim que possível)
+export const criarTarefaLivre = ({ clienteIds, instrucao, titulo, competencia, agendadaPara, obrigacaoId, darBaixa }) =>
+  chamar('criar', {
+    tipo: 'livre', executor: 'claude', cliente_ids: clienteIds, instrucao, titulo,
+    competencia: competencia || undefined, agendada_para: agendadaPara || undefined,
+    obrigacao_id: obrigacaoId || undefined, dar_baixa: !!darBaixa,
+  })
+
+// na aprovação, cancelar = recusar (nada é gravado)
+export const recusarTarefa = (id) => chamar('cancelar', { id })
+
+export const listarAgendasClaude = () => chamar('agenda_listar').then((r) => r.agendas)
+export const salvarAgendaClaude = (agenda) => chamar('agenda_salvar', agenda).then((r) => r.agenda)
+export const excluirAgendaClaude = (id) => chamar('agenda_excluir', { id })

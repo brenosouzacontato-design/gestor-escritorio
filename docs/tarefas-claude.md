@@ -76,6 +76,32 @@ Cada tarefa deixa em `dados/tarefas/<id>/`: o `resultado.json`, a saída do Clau
 (`claude-saida.json`, com custo e id da sessão), erros e os arquivos do navegador. Para
 ver o que ele fez passo a passo: `claude --resume <session_id>` nessa pasta.
 
+## Tela "Tarefas do Claude" (texto livre e agendamento)
+
+Menu **Mais → Tarefas do Claude**. Você descreve o que quer em português ("calcular as
+férias do João de 10/01 a 08/02, baixar recibo e aviso"), marca a(s) empresa(s) e escolhe
+quando:
+
+- **Assim que possível**: entra na fila na hora;
+- **Numa data e hora**: `tarefas_robo.agendada_para`; o worker só pega a partir dela;
+- **Todo mês**: `tarefas_claude_agenda` (dia 1–28 + hora de Brasília + competência do mês
+  anterior/atual/nenhuma). Quem cria as tarefas do mês é a ação `pegar` da function do
+  worker, então só acontece com o PC ligado; se ele estiver desligado no dia, cria quando
+  voltar.
+
+Vira uma tarefa `tipo='livre'` por empresa (modelo `modelos/livre.md`). Aprovação:
+
+- consulta, conferência ou download → o Claude termina sozinho (`ok`, com ou sem arquivo:
+  a resposta fica no resumo);
+- se precisar **gravar** (calcular, fechar, transmitir, excluir) → ele preenche, para antes
+  do clique final, manda o print da tela de conferência e o resumo do que vai gravar, e a
+  tarefa fica em **Esperando sua aprovação**. *Aprovar e gravar* devolve para a fila e o
+  Claude retoma a mesma sessão para concluir; *Recusar* cancela sem gravar nada.
+
+Se escolher uma única empresa, dá para ligar a tarefa a uma obrigação aberta e dar baixa
+nela ao final. SQL: `supabase-schema-tarefas-claude-livre.sql` (depois do
+`supabase-schema-tarefas-claude.sql`).
+
 ## Tipo novo de tarefa
 
 1. `modelos/<tipo>.md`: o que fazer, em português, com `{empresa}`, `{cnpj_fmt}`,

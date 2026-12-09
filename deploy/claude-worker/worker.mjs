@@ -13,6 +13,7 @@ import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   montarPrompt, lerResultado, lerSaidaClaude, arquivosDaEntrega, argsClaude, configMcp, aspasWindows, lerEnv, mimeDe,
+  EXTENSOES_CONFERENCIA,
 } from './lib.mjs'
 
 const AQUI = dirname(fileURLToPath(import.meta.url))
@@ -123,7 +124,7 @@ async function processar(t) {
   if (!retomar) rmSync(pastaTarefa, { recursive: true, force: true })
   mkdirSync(join(pastaTarefa, 'navegador'), { recursive: true })
   rmSync(join(pastaTarefa, 'resultado.json'), { force: true })
-  log(`▶ ${t.tipo} · ${empresa} · ${t.competencia}${retomar ? ' (aprovada)' : ''}`)
+  log(`▶ ${t.tipo === 'livre' ? t.titulo : t.tipo} · ${empresa}${t.competencia ? ` · ${t.competencia}` : ''}${retomar ? ' (aprovada)' : ''}`)
 
   let prompt
   try {
@@ -153,8 +154,15 @@ async function processar(t) {
       await gestor('marcar', { id: t.id, status: 'erro', mensagem: `O Claude pediu aprovação numa tarefa só de consulta: ${res.mensagem}`, ...meta })
       return log(`✖ ${empresa}: pediu aprovação sem precisar.`)
     }
-    await gestor('marcar', { id: t.id, status: 'aguardando_aprovacao', mensagem: res.mensagem || 'Pronto para conferir', ...meta })
-    return log(`⏸ ${empresa}: esperando aprovação no gestor.`)
+    // print(s) da tela de conferência, para você ver no gestor antes de aprovar
+    // só os que o Claude listou (a pasta tem um print por passo do navegador)
+    const { arquivos: prints } = res.arquivos.length ? arquivosDaEntrega(pastaTarefa, res.arquivos, EXTENSOES_CONFERENCIA) : { arquivos: [] }
+    const subidos = []
+    for (const [n, a] of prints.slice(0, 5).entries()) {
+      if (statSync(a).size) subidos.push(await subir(t.id, a, 90 + n))
+    }
+    await gestor('marcar', { id: t.id, status: 'aguardando_aprovacao', mensagem: res.mensagem || 'Pronto para conferir', arquivos: subidos, ...meta })
+    return log(`⏸ ${empresa}: esperando aprovação no gestor${subidos.length ? ` (${subidos.length} print(s))` : ''}.`)
   }
   if (res.status === 'erro') {
     await gestor('marcar', { id: t.id, status: 'erro', mensagem: res.mensagem, ...meta })
@@ -162,6 +170,11 @@ async function processar(t) {
   }
 
   const { arquivos, faltando } = arquivosDaEntrega(pastaTarefa, res.arquivos)
+  // tarefa livre pode ser só uma conferência: a resposta é o resumo, sem arquivo
+  if (!arquivos.length && t.tipo === 'livre' && !res.arquivos.length) {
+    await gestor('concluir', { id: t.id, arquivos: [], ...meta })
+    return log(`✔ ${empresa}: concluída sem arquivo${saida.custo != null ? ` · US$ ${Number(saida.custo).toFixed(2)}` : ''}`)
+  }
   if (!arquivos.length) {
     await gestor('marcar', { id: t.id, status: 'erro', mensagem: `O Claude disse que terminou, mas não há arquivo baixado${faltando.length ? ` (${faltando.join(', ')})` : ''}.`, ...meta })
     return log(`✖ ${empresa}: nenhum arquivo.`)

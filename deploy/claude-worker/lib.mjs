@@ -10,6 +10,7 @@ export const EXTENSOES_ENTREGA = ['pdf', 'xlsx', 'xls', 'csv', 'zip', 'txt']
 export const STATUS_RESULTADO = ['ok', 'login', 'aprovacao', 'erro']
 
 const MIMES = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', zip: 'application/zip',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel',
 }
@@ -46,14 +47,24 @@ export function montarPrompt(tarefa, { pastaTarefa, urlOneflow, pasta = MODELOS 
     cnpj: digitos(cli.cnpj),
     cnpj_fmt: fmtCnpj(cli.cnpj),
     competencia: tarefa.competencia || '',
+    competencia_txt: tarefa.competencia || 'não informada (use a do pedido, se houver)',
     url_oneflow: urlOneflow,
+    titulo: tarefa.titulo || '',
+    pedido: tarefa.instrucao || '',
   }
+  const livre = tarefa.tipo === 'livre'
   const tarefaTxt = preencher(carregarModelo(tarefa.tipo, pasta), vars)
   const ob = tarefa.obrigacoes
   const extras = []
-  if (tarefa.instrucao) extras.push(`Detalhes do escritório para esta tarefa:\n${tarefa.instrucao}`)
+  // na livre a instrução já é o próprio pedido (está no modelo)
+  if (tarefa.instrucao && !livre) extras.push(`Detalhes do escritório para esta tarefa:\n${tarefa.instrucao}`)
   if (ob) extras.push(`Obrigação ligada no gestor: ${ob.titulo || ob.tipo || ''} (${ob.competencia || ''}).`)
-  const regraAprovacao = tarefa.exige_aprovacao && !tarefa.aprovado_em
+  const regraAprovacao = livre && !tarefa.aprovado_em
+    ? [
+        '- Se o pedido só consulta, confere ou baixa documentos: faça e termine com status "ok", sem gravar nada.',
+        '- Se o pedido exige GRAVAR algo no sistema (calcular, salvar, fechar, reabrir, excluir, transmitir, enviar): preencha tudo e confira, mas PARE ANTES do clique que confirma/grava. Tire um print da tela de conferência (ferramenta de screenshot do navegador), ponha o nome do arquivo do print em "arquivos", descreva no "resumo" exatamente o que será gravado (nomes, datas, valores) e termine com status "aprovacao". Não clique em confirmar.',
+      ].join('\n')
+    : tarefa.exige_aprovacao && !tarefa.aprovado_em
     ? '- ESTA TAREFA GRAVA NO SISTEMA: preencha tudo, confira, e PARE ANTES do clique que confirma/grava/calcula. Tire um print da tela de conferência, descreva no "resumo" exatamente o que será gravado (nomes, datas, valores) e termine com status "aprovacao". Não clique em confirmar.'
     : tarefa.exige_aprovacao
       ? `- Esta tarefa foi APROVADA por ${tarefa.aprovado_por || 'o escritório'}: refaça o caminho, confira que os dados batem com o resumo aprovado e conclua a gravação. Se algo estiver diferente do aprovado, não grave: termine com status "erro".`
@@ -111,12 +122,13 @@ function listarRecursivo(pasta) {
   return saida
 }
 
-const ehEntrega = (p) => EXTENSOES_ENTREGA.includes((/\.([a-z0-9]+)$/i.exec(p) || [])[1]?.toLowerCase())
+export const EXTENSOES_CONFERENCIA = ['png', 'jpg', 'jpeg', 'pdf']
+const extDe = (p) => (/\.([a-z0-9]+)$/i.exec(p) || [])[1]?.toLowerCase()
 
 // Arquivos a entregar: os que o Claude listou (procurados em toda a pasta da
 // tarefa); se ele não listou nenhum, todos os documentos baixados.
-export function arquivosDaEntrega(pastaTarefa, nomes) {
-  const todos = listarRecursivo(pastaTarefa).filter((p) => basename(p) !== 'resultado.json' && ehEntrega(p))
+export function arquivosDaEntrega(pastaTarefa, nomes, extensoes = EXTENSOES_ENTREGA) {
+  const todos = listarRecursivo(pastaTarefa).filter((p) => basename(p) !== 'resultado.json' && extensoes.includes(extDe(p)))
   if (!nomes.length) return { arquivos: todos, faltando: [] }
   const achados = []
   const faltando = []

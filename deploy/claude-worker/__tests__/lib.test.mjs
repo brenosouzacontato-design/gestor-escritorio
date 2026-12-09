@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   fmtCnpj, preencher, montarPrompt, lerResultado, lerSaidaClaude, arquivosDaEntrega,
-  argsClaude, configMcp, aspasWindows, lerEnv, mimeDe,
+  argsClaude, configMcp, aspasWindows, lerEnv, mimeDe, EXTENSOES_CONFERENCIA,
 } from '../lib.mjs'
 
 const tarefa = {
@@ -93,4 +93,28 @@ test('aspasWindows, lerEnv e mimeDe', () => {
   assert.equal(aspasWindows('-p'), '-p')
   assert.deepEqual(lerEnv('# c\nA=1\nB = "dois"\n'), { A: '1', B: 'dois' })
   assert.equal(mimeDe('a.PDF'), 'application/pdf')
+})
+
+test('montarPrompt: tarefa livre usa o pedido e só para se for gravar', () => {
+  const livre = {
+    ...tarefa, tipo: 'livre', competencia: null, titulo: 'Férias do João',
+    instrucao: 'Calcular as férias do João Silva de 10/01 a 08/02, com {chaves} no texto', exige_aprovacao: true,
+  }
+  const p = montarPrompt(livre, { pastaTarefa: 'x', urlOneflow: 'u' })
+  assert.match(p, /Férias do João/)
+  assert.match(p, /João Silva de 10\/01 a 08\/02, com \{chaves\}/)  // texto do usuário não é tratado como variável
+  assert.match(p, /Competência: não informada/)
+  assert.match(p, /só consulta, confere ou baixa[\s\S]*status "ok"/)
+  assert.match(p, /PARE ANTES do clique[\s\S]*status "aprovacao"/)
+  assert.doesNotMatch(p, /Detalhes do escritório/)  // o pedido não aparece duas vezes
+  const ap = montarPrompt({ ...livre, aprovado_em: '2026-12-09T10:00:00Z', aprovado_por: 'ana@x' }, { pastaTarefa: 'x', urlOneflow: 'u' })
+  assert.match(ap, /APROVADA por ana@x/)
+})
+
+test('arquivosDaEntrega com extensões de conferência acha o print', () => {
+  const d = mkdtempSync(join(tmpdir(), 'cw-'))
+  mkdirSync(join(d, 'navegador'))
+  writeFileSync(join(d, 'navegador', 'conferencia.png'), 'x')
+  assert.equal(arquivosDaEntrega(d, ['conferencia.png']).arquivos.length, 0)
+  assert.equal(arquivosDaEntrega(d, ['conferencia.png'], EXTENSOES_CONFERENCIA).arquivos.length, 1)
 })

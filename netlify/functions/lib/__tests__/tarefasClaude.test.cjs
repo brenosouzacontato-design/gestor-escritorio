@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { tokenConfere, nomeSeguro, caminhoArquivo, validarArquivos, linhasDocumentos } = require('../tarefasClaude')
+const { tokenConfere, nomeSeguro, caminhoArquivo, validarArquivos, linhasDocumentos, proximaExecucao, competenciaDaAgenda } = require('../tarefasClaude')
 
 const ID = '11111111-2222-3333-4444-555555555555'
 
@@ -38,4 +38,31 @@ test('linhasDocumentos liga cliente e obrigação', () => {
   assert.equal(l.obrigacao_id, 'o')
   assert.equal(l.status, 'confirmado')
   assert.equal(l.tipo_documento_sugerido, 'RELATÓRIO DA FOLHA')
+})
+
+test('proximaExecucao: dia/hora de Brasília, sempre no futuro', () => {
+  // 09/12/2026 10:00 em Brasília = 13:00 UTC
+  const agora = new Date('2026-12-09T13:00:00Z')
+  assert.equal(proximaExecucao(10, '08:00', agora), '2026-12-10T11:00:00.000Z')
+  assert.equal(proximaExecucao(9, '11:30', agora), '2026-12-09T14:30:00.000Z')
+  // já passou neste mês: vai para o mês seguinte (virando o ano)
+  assert.equal(proximaExecucao(5, '08:00', agora), '2027-01-05T11:00:00.000Z')
+  assert.equal(proximaExecucao(9, '10:00', agora), '2027-01-09T13:00:00.000Z')
+  // 31/12 22:00 em Brasília já é 01/01 em UTC; o mês que conta é o de Brasília
+  assert.equal(proximaExecucao(31 - 3, '08:00', new Date('2027-01-01T01:00:00Z')), '2027-01-28T11:00:00.000Z')
+  assert.equal(proximaExecucao(29, '08:00', agora), null)
+  assert.equal(proximaExecucao(5, '25:00', agora), null)
+})
+
+test('competenciaDaAgenda: mês anterior, atual ou nenhuma', () => {
+  assert.equal(competenciaDaAgenda('anterior', '2027-01-05T11:00:00Z'), '12/2026')
+  assert.equal(competenciaDaAgenda('atual', '2027-01-05T11:00:00Z'), '01/2027')
+  assert.equal(competenciaDaAgenda('nenhuma', '2027-01-05T11:00:00Z'), null)
+  // 01/02 01:00 UTC ainda é 31/01 em Brasília
+  assert.equal(competenciaDaAgenda('atual', '2027-02-01T01:00:00Z'), '01/2027')
+})
+
+test('linhasDocumentos da tarefa livre', () => {
+  const [l] = linhasDocumentos({ cliente_id: 'c', tipo: 'livre' }, [{ path: 'p', nome: 'n.pdf', mime: 'application/pdf', tamanho: 3 }], 'agora')
+  assert.equal(l.tipo_documento_sugerido, 'TAREFA DO CLAUDE')
 })

@@ -23,7 +23,7 @@ const MAX_BYTES = 50 * 1024 * 1024
 // status que o worker pode pôr numa tarefa que está com ele
 const STATUS_DO_WORKER = ['processando', 'aguardando_pessoa', 'aguardando_aprovacao', 'erro']
 
-const NOMES_TIPO = { relatorio_folha: 'RELATÓRIO DA FOLHA' }
+const NOMES_TIPO = { relatorio_folha: 'RELATÓRIO DA FOLHA', livre: 'TAREFA DO CLAUDE' }
 
 function tokenConfere(recebido, esperado) {
   const a = Buffer.from(String(recebido || ''))
@@ -98,7 +98,40 @@ function linhasDocumentos(tarefa, arquivos, agora) {
   }))
 }
 
+// ── agendamento (horário de Brasília, UTC-3 fixo desde 2019) ──────────────
+const FUSO_MS = 3 * 3600e3
+const HORA = /^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/
+
+// Próxima execução de uma agenda mensal ("todo dia D às HH:MM"), estritamente
+// depois de `depoisDe` (Date). Devolve ISO em UTC.
+function proximaExecucao(dia, hora, depoisDe = new Date()) {
+  const d = Number(dia)
+  const m = HORA.exec(String(hora || ''))
+  if (!Number.isInteger(d) || d < 1 || d > 28 || !m) return null
+  const local = new Date(depoisDe.getTime() - FUSO_MS)  // "relógio de Brasília" nos campos UTC
+  let ano = local.getUTCFullYear()
+  let mes = local.getUTCMonth()
+  for (let i = 0; i < 2; i++) {
+    const quando = Date.UTC(ano, mes, d, Number(m[1]), Number(m[2])) + FUSO_MS
+    if (quando > depoisDe.getTime()) return new Date(quando).toISOString()
+    mes += 1
+    if (mes > 11) { mes = 0; ano += 1 }
+  }
+  return null
+}
+
+// Competência (MM/AAAA) das tarefas criadas por uma agenda que rodou em `quando`.
+function competenciaDaAgenda(ref, quando) {
+  if (ref === 'nenhuma') return null
+  const local = new Date(new Date(quando).getTime() - FUSO_MS)
+  let ano = local.getUTCFullYear()
+  let mes = local.getUTCMonth() + 1
+  if (ref !== 'atual') { mes -= 1; if (!mes) { mes = 12; ano -= 1 } }
+  return `${String(mes).padStart(2, '0')}/${ano}`
+}
+
 module.exports = {
   PASTA, MIMES, STATUS_DO_WORKER, MAX_ARQUIVOS,
   tokenConfere, nomeSeguro, caminhoArquivo, validarArquivos, linhasDocumentos, extensao,
+  proximaExecucao, competenciaDaAgenda,
 }
