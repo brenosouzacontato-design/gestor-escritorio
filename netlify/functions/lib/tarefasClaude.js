@@ -92,7 +92,8 @@ function linhasDocumentos(tarefa, arquivos, agora) {
     storage_path: a.path,
     tipo_mime: a.mime,
     tamanho_bytes: a.tamanho,
-    tipo_documento_sugerido: NOMES_TIPO[tarefa.tipo] || null,
+    // tarefa livre: o título dela ("Férias do João") é o nome do documento na empresa e no envio ao cliente
+    tipo_documento_sugerido: (tarefa.tipo === 'livre' && tarefa.titulo ? String(tarefa.titulo).slice(0, 120) : NOMES_TIPO[tarefa.tipo]) || null,
     status: 'confirmado',
     confirmado_em: agora,
   }))

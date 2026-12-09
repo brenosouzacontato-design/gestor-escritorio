@@ -89,8 +89,15 @@ function tituloGuia(doc) {
   return doc.tipo_documento_sugerido || 'Guia'
 }
 
+// relatório, recibo, aviso... feitos pelo Claude (tarefas-robo/) sem cara de guia: "documento"
+const ehDocumento = (doc) => !doc.obrigacoes && !doc.parcelamentos && doc.valor_guia == null && !doc.vencimento_guia
+  && String(doc.storage_path || '').startsWith('tarefas-robo/')
+
 function legenda(doc) {
   const comp = doc.obrigacoes?.competencia
+  if (ehDocumento(doc)) {
+    return `Olá! Segue o documento *${doc.tipo_documento_sugerido || doc.nome_arquivo || 'Documento'}* de *${doc.clientes?.nome || ''}*.`
+  }
   const linhas = [
     `Olá! Segue a guia *${tituloGuia(doc)}*${comp ? ` (competência ${comp})` : ''} de *${doc.clientes?.nome || doc.parcelamentos?.nome_devedor || ''}*.`,
   ]
