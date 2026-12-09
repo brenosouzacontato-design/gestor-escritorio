@@ -18,9 +18,27 @@ def _sem_tabela(e: RuntimeError) -> bool:
     return "tarefas_robo" in str(e)
 
 
+# Tarefas com executor 'claude' são do worker do PC (deploy/claude-worker/),
+# não deste robô. Antes de supabase-schema-tarefas-claude.sql a coluna não
+# existe: aí toda a fila é do robô.
+_com_executor = True
+
+
+def _do_robo(metodo: str, params: dict, **kw):
+    global _com_executor
+    if _com_executor:
+        try:
+            return _req(metodo, "/rest/v1/tarefas_robo", params={**params, "executor": "eq.roteiro"}, **kw)
+        except RuntimeError as e:
+            if "executor" not in str(e):
+                raise
+            _com_executor = False
+    return _req(metodo, "/rest/v1/tarefas_robo", params=params, **kw)
+
+
 def na_fila(limite: int = 10) -> list[dict]:
     try:
-        return _req("GET", "/rest/v1/tarefas_robo", params={
+        return _do_robo("GET", {
             "select": SELECT, "status": "eq.na_fila", "order": "criado_em.asc", "limit": str(limite),
         }) or []
     except RuntimeError as e:
@@ -57,8 +75,8 @@ def marcar(tid: str, status: str | None, msg: str | None = None, **extra) -> Non
 def avisar_fila(msg: str) -> None:
     """Recado nas tarefas que esperam (sem mudar o status), ex.: roteiro não calibrado."""
     try:
-        _req("PATCH", "/rest/v1/tarefas_robo", params={"status": "eq.na_fila"},
-             json={"robo_mensagem": msg[:500]}, headers={"Prefer": "return=minimal"})
+        _do_robo("PATCH", {"status": "eq.na_fila"},
+                 json={"robo_mensagem": msg[:500]}, headers={"Prefer": "return=minimal"})
     except RuntimeError as e:
         if not _sem_tabela(e):
             raise
@@ -69,7 +87,7 @@ def reabrir_travadas(horas: int = 2, max_tentativas: int = 3) -> int:
     Relatório não tem efeito colateral: volta para a fila (até max_tentativas)."""
     limite = (datetime.now(timezone.utc) - timedelta(hours=horas)).isoformat()
     try:
-        travadas = _req("GET", "/rest/v1/tarefas_robo", params={
+        travadas = _do_robo("GET", {
             "select": "id,tentativas", "status": "in.(processando,aguardando_pessoa)", "robo_em": f"lt.{limite}",
         }) or []
     except RuntimeError as e:

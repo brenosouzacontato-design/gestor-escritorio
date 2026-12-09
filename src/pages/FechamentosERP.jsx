@@ -4,7 +4,7 @@ import { useStore } from '../store'
 import { Avatar, ErpBadge } from '../components/shared'
 import { getFolhaStatus, getFiscalStatus, competenciaAtual, competenciaAnterior, tokenExpirado, getAppToken } from '../lib/oneflow'
 import { useToast } from '../components/shared'
-import { listarTarefas, criarTarefas, cancelarTarefa, tentarDeNovo, abrirArquivo, STATUS_ATIVOS, ROTULO_STATUS } from '../lib/tarefasRobo'
+import { listarTarefas, criarTarefas, cancelarTarefa, tentarDeNovo, abrirArquivo, STATUS_ATIVOS, rotuloStatus } from '../lib/tarefasRobo'
 
 const cnpjValido = (c) => String(c.cnpj || '').replace(/\D/g, '').length === 14
 const noOneflow = (c) => !!(c.oneflow_token || c.oneflow_app_hash || c.oneflow_hash)
@@ -29,6 +29,10 @@ export default function FechamentosERP({ onOpenConfig }) {
   const [tarefas, setTarefas] = useState({})
   const [pedindo, setPedindo] = useState(false)
   const [semFila, setSemFila] = useState('')
+  // quem faz: o robô do servidor (roteiro gravado) ou o Claude no PC do escritório (docs/tarefas-claude.md)
+  const [usarClaude, setUsarClaude] = useState(() => localStorage.getItem('fechamentos.usarClaude') === '1')
+  const trocarExecutor = (v) => { setUsarClaude(v); localStorage.setItem('fechamentos.usarClaude', v ? '1' : '0') }
+  const quem = usarClaude ? 'Claude' : 'robô'
 
   const carregarTarefas = useCallback(async () => {
     try {
@@ -52,11 +56,11 @@ export default function FechamentosERP({ onOpenConfig }) {
   const pedirRelatorios = async (lista) => {
     const ids = lista.filter(cnpjValido).map(c => c.id)
     if (!ids.length) { show('Nenhuma empresa com CNPJ para pedir'); return }
-    if (ids.length > 1 && !window.confirm(`Pedir ao robô o relatório da folha de ${ids.length} empresas (competência ${competencia})?`)) return
+    if (ids.length > 1 && !window.confirm(`Pedir ao ${quem} o relatório da folha de ${ids.length} empresas (competência ${competencia})?`)) return
     setPedindo(true)
     try {
-      const r = await criarTarefas(ids, competencia)
-      show(`${r.criadas} pedido(s) na fila do robô` + (r.ja_na_fila ? ` · ${r.ja_na_fila} já estavam` : ''))
+      const r = await criarTarefas(ids, competencia, 'relatorio_folha', usarClaude ? { executor: 'claude' } : {})
+      show(`${r.criadas} pedido(s) na fila do ${quem}` + (r.ja_na_fila ? ` · ${r.ja_na_fila} já estavam` : ''))
       await carregarTarefas()
     } catch (e) {
       show(e.message)
@@ -208,9 +212,14 @@ export default function FechamentosERP({ onOpenConfig }) {
 
       <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:14 }}>
         <button className="btn" onClick={() => pedirRelatorios(clientes.filter(noOneflow))} disabled={pedindo || !!semFila}
-          title="O robô do servidor abre o OneFlow e baixa o relatório da folha de cada empresa vinculada">
+          title={`O ${quem} abre o OneFlow e baixa o relatório da folha de cada empresa vinculada`}>
           <FileTextIcon size={14} /> {pedindo ? 'Pedindo…' : 'Relatórios da folha (todas vinculadas)'}
         </button>
+        <label style={{ fontSize:12, color:'var(--text2)', display:'flex', alignItems:'center', gap:4 }}
+          title="O Claude roda no PC do escritório (deploy/claude-worker) e opera o OneFlow sozinho, sem roteiro gravado">
+          <input type="checkbox" checked={usarClaude} onChange={e => trocarExecutor(e.target.checked)} />
+          Fazer com o Claude (PC)
+        </label>
         {semFila && <span style={{ fontSize:11, color:'var(--text3)' }}>Robô indisponível: {semFila}</span>}
       </div>
 
@@ -256,8 +265,8 @@ export default function FechamentosERP({ onOpenConfig }) {
                 {!semFila && cnpjValido(c) && (
                   <div style={{ marginTop:6, fontSize:11, display:'flex', flexWrap:'wrap', gap:6, alignItems:'center' }}>
                     {tarefa && (
-                      <span style={{ color: corStatus[tarefa.status] || 'var(--warn)' }} title={tarefa.robo_mensagem || ''}>
-                        {ROTULO_STATUS[tarefa.status] || tarefa.status}
+                      <span style={{ color: corStatus[tarefa.status] || 'var(--warn)' }} title={tarefa.resumo || tarefa.robo_mensagem || ''}>
+                        {rotuloStatus(tarefa)}
                       </span>
                     )}
                     {tarefa?.status === 'ok' && tarefa.arquivo_path && (
@@ -273,7 +282,7 @@ export default function FechamentosERP({ onOpenConfig }) {
                     )}
                     {(!tarefa || ['ok', 'cancelada'].includes(tarefa.status)) && (
                       <button className="btn btn-sm" disabled={pedindo} onClick={() => pedirRelatorios([c])}
-                        title="Pedir ao robô do servidor o relatório da folha desta competência">
+                        title={`Pedir ao ${quem} o relatório da folha desta competência`}>
                         <FileTextIcon size={12} /> {tarefa?.status === 'ok' ? 'Gerar de novo' : 'Gerar relatório'}
                       </button>
                     )}
