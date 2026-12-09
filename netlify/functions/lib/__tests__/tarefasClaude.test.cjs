@@ -63,8 +63,9 @@ test('competenciaDaAgenda: mês anterior, atual ou nenhuma', () => {
 })
 
 test('linhasDocumentos da tarefa livre', () => {
-  const [l] = linhasDocumentos({ cliente_id: 'c', tipo: 'livre' }, [{ path: 'p', nome: 'n.pdf', mime: 'application/pdf', tamanho: 3 }], 'agora')
-  assert.equal(l.tipo_documento_sugerido, 'TAREFA DO CLAUDE')
+  const arq = [{ path: 'p', nome: 'n.pdf', mime: 'application/pdf', tamanho: 3 }]
+  assert.equal(linhasDocumentos({ cliente_id: 'c', tipo: 'livre' }, arq, 'agora')[0].tipo_documento_sugerido, 'TAREFA DO CLAUDE')
+  assert.equal(linhasDocumentos({ cliente_id: 'c', tipo: 'livre', titulo: 'Férias do João' }, arq, 'agora')[0].tipo_documento_sugerido, 'Férias do João')
 })
 
 test('somarUso acumula as rodadas e ignora lixo', () => {

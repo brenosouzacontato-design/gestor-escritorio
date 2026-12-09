@@ -27,6 +27,7 @@ import { useAcoesEmpresa, AcoesItem } from './AcoesItemEmpresa'
 import GuiasEmailOneflow from '../fechamento/GuiasEmailOneflow'
 import PainelUploadsEmpresa from './PainelUploadsEmpresa'
 import RelatorioDoDia from './RelatorioDoDia'
+import TarefasClaudeEmpresa from './TarefasClaudeEmpresa'
 import { listarGuias, situacaoGuia } from '../entregas/entregasApi'
 import { listarNfsePendentes } from '../painel/nfsePainelApi'
 import { NovaObrigacaoModal, ModalObrigacoesLote } from '../andamento/modaisObrigacao'
@@ -150,6 +151,8 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
       case 'documentos': return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <PainelUploadsEmpresa key={competencia} cliente={cliente} competencia={competencia} />
+          {/* relatórios/recibos que o Claude trouxe do OneFlow, prontos para mandar ao cliente */}
+          <TarefasClaudeEmpresa clienteId={clienteId} />
           <div className="empresa-aba-bloco">
             <h4><PaperclipIcon size={14} /> Documentos da empresa (obrigações, tarefas e arquivo)</h4>
             <AbaAnexosEmpresa clienteId={clienteId} />
@@ -259,6 +262,9 @@ function Resumo({ cliente, competencia, trilha, obsAbertas, obsComp, guias, guia
 
       {/* CND, Declaração do Simples, Situação Fiscal e documentos diversos para o painel */}
       <PainelUploadsEmpresa key={`resumo-${competencia}`} cliente={cliente} competencia={competencia} />
+
+      {/* o que o Claude fez e ainda não foi para o cliente (some quando não há nada) */}
+      <TarefasClaudeEmpresa clienteId={cliente.id} soPendentes onVerTudo={() => setModulo('documentos')} />
 
       <div className="empresa-aba-falta">
         <Bloco Icon={ClipboardCheckIcon} titulo={`Obrigações abertas (${obsAbertas.length}/${obsComp.length})`} vazio="Todas concluídas ou sem obrigação."

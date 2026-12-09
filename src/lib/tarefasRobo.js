@@ -54,7 +54,8 @@ export async function abrirArquivo(id, n = 0) {
 }
 
 // ── Tarefas do Claude em texto livre (tela Tarefas do Claude) ─────────────
-export const listarTarefasClaude = (filtro = 'abertas') => chamar('listar_claude', { filtro }).then((r) => r.tarefas)
+export const listarTarefasClaude = (filtro = 'abertas', clienteId = undefined) =>
+  chamar('listar_claude', { filtro, cliente_id: clienteId }).then((r) => r.tarefas)
 
 // uma tarefa por empresa; agendadaPara = ISO (vazio = assim que possível)
 export const criarTarefaLivre = ({ clienteIds, instrucao, titulo, competencia, agendadaPara, obrigacaoId, darBaixa }) =>

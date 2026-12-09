@@ -17,7 +17,7 @@
 // Tarefas do Claude em texto livre (tela "Tarefas do Claude"; supabase-schema-tarefas-claude-livre.sql):
 //   POST { acao: 'criar', tipo: 'livre', executor: 'claude', cliente_ids, instrucao, titulo?,
 //          competencia?, agendada_para?, obrigacao_id?, dar_baixa? }
-//   POST { acao: 'listar_claude', filtro?: 'abertas'|'todas' }  → { tarefas: [...] }  (com clientes(nome))
+//   POST { acao: 'listar_claude', filtro?: 'abertas'|'todas', cliente_id? }  → { tarefas: [...] }  (com clientes(nome))
 //   POST { acao: 'cancelar', id }  também recusa uma tarefa 'aguardando_aprovacao'
 //   POST { acao: 'agenda_listar' }                              → { agendas: [...] }
 //   POST { acao: 'agenda_salvar', id?, titulo, instrucao, cliente_ids, dia_mes, hora, competencia_ref, ativo? }
@@ -174,6 +174,7 @@ async function executar(p, event, sb) {
       let q = sb.from('tarefas_robo').select('*,clientes(id,nome,cnpj),obrigacoes(id,titulo,competencia,status)')
         .eq('executor', 'claude').order('criado_em', { ascending: false }).limit(300)
       if (p.filtro !== 'todas') q = q.in('status', FILTROS_CLAUDE.abertas)
+      if (p.cliente_id) q = q.eq('cliente_id', uuid(p.cliente_id, 'cliente_id'))
       return { tarefas: await ok(q) }
     }
 
@@ -198,7 +199,9 @@ async function executar(p, event, sb) {
       const t = await tarefa(sb, p.id)
       if (t.status !== 'erro') throw new ErroHttp(409, 'Só tarefa com erro volta para a fila.')
       const [nova] = await ok(sb.from('tarefas_robo')
-        .update({ status: 'na_fila', robo_mensagem: null, atualizado_em: new Date().toISOString() })
+        // aprovação vale para o que foi conferido: depois de um erro, o Claude prepara de novo e pede outra
+        .update({ status: 'na_fila', robo_mensagem: null, atualizado_em: new Date().toISOString(),
+          ...(t.aprovado_em ? { aprovado_em: null, aprovado_por: null, sessao_claude: null } : {}) })
         .eq('id', t.id).eq('status', 'erro').select('*'))
       if (!nova) throw new ErroHttp(409, 'A tarefa mudou enquanto isso; atualize a tela.')
       return { tarefa: nova }
