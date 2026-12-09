@@ -394,9 +394,17 @@ function AbaRevisar() {
           <div key={doc.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r-lg)', padding: '12px 14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
               <FileIcon size={16} color="var(--text3)" style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text1)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {doc.tipo_documento_sugerido || doc.nome_arquivo}
-              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {doc.tipo_documento_sugerido || doc.nome_arquivo}
+                </div>
+                {/* nome do arquivo sempre visível: ajuda a classificar (o do OneFlow traz tipo, competência e CNPJ) */}
+                {doc.tipo_documento_sugerido && doc.nome_arquivo && (
+                  <div title={doc.nome_arquivo} style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2, wordBreak: 'break-all', userSelect: 'text' }}>
+                    {doc.nome_arquivo}
+                  </div>
+                )}
+              </div>
               {doc.confianca && <span className={`badge ${CONFIANCA_BADGE[doc.confianca] || 'badge-gray'}`}>{doc.confianca}</span>}
               <button className="btn btn-ghost btn-sm" onClick={() => baixar(doc)} title="Baixar arquivo original">
                 <DownloadIcon size={13} />
