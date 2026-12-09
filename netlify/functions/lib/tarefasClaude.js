@@ -84,8 +84,12 @@ function validarArquivos(tarefaId, lista) {
 }
 
 // Linhas para a tabela "documentos" (aparecem na pasta da empresa / obrigação).
+// Print de tela (png/jpg) é comprovante do Claude: fica só na tarefa, não vai
+// para os documentos da empresa nem para o envio ao cliente.
+const ehPrint = (a) => /^image\//.test(String((a && a.mime) || ''))
+
 function linhasDocumentos(tarefa, arquivos, agora) {
-  return arquivos.map((a) => ({
+  return arquivos.filter((a) => !ehPrint(a)).map((a) => ({
     cliente_id: tarefa.cliente_id,
     obrigacao_id: tarefa.obrigacao_id || null,
     nome_arquivo: a.nome,

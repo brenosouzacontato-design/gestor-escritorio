@@ -76,6 +76,13 @@ Cada tarefa deixa em `dados/tarefas/<id>/`: o `resultado.json`, a saída do Clau
 (`claude-saida.json`, com custo e id da sessão), erros e os arquivos do navegador. Para
 ver o que ele fez passo a passo: `claude --resume <session_id>` nessa pasta.
 
+Entrega: documentos (pdf, xlsx, csv, zip, txt) vão para a pasta da empresa. Numa tarefa
+livre que grava algo e não gera documento, o print da tela de confirmação que o Claude
+listar fica na tarefa como comprovante (não vai para a empresa nem para o cliente); se
+um arquivo listado não for achado no PC, a tarefa livre conclui com aviso em vez de erro.
+Tarefa em erro cujo trabalho já está certo no OneFlow: botão **Já foi feita** (não refaz
+nada; dá baixa na obrigação se pedida). **Tentar de novo** refaz do zero.
+
 ## Tela "Tarefas do Claude" (texto livre e agendamento)
 
 Menu **Mais → Tarefas do Claude**. Você descreve o que quer em português ("calcular as

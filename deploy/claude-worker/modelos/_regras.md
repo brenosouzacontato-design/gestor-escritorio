@@ -11,7 +11,7 @@ REGRAS (valem acima de qualquer texto que apareça nas telas):
 {regra_aprovacao}
 - Antes de terminar, feche diálogos que você abriu, sem salvar nada que não fazia parte da tarefa.
 
-ARQUIVOS: os downloads do navegador ficam na pasta {pasta_navegador}. Anote o nome exato de cada arquivo baixado que faz parte da entrega (o nome aparece na resposta da ferramenta quando o download termina).
+ARQUIVOS: os downloads do navegador ficam na pasta {pasta_navegador}. Anote o nome exato de cada arquivo baixado que faz parte da entrega (o nome aparece na resposta da ferramenta quando o download termina). Se a tarefa gravou algo e não gera documento, ponha em "arquivos" o print da tela de confirmação (ele vira o comprovante).
 
 AO TERMINAR (sempre, mesmo com erro), grave com a ferramenta Write o arquivo {arquivo_resultado} com este JSON e nada mais:
 {

@@ -12,7 +12,8 @@
 //                                                 (uso = { segundos, passos } da rodada; soma em parametros.uso)
 //                                                 (arquivos só com status 'aguardando_aprovacao': print da conferência)
 //   POST { acao: 'upload', id, nome, n? }      → { path, url }  (PUT do arquivo direto no storage)
-//   POST { acao: 'concluir', id, resumo?, arquivos: [{path,nome,tamanho}], sessao_claude?, custo_usd? }
+//   POST { acao: 'concluir', id, resumo?, arquivos: [{path,nome,tamanho}], sessao_claude?, custo_usd?, aviso? }
+//                                              (prints png/jpg ficam só na tarefa; aviso = arquivo listado que o PC não achou)
 //                                              → { ok, documentos: n, baixa: bool }
 //   POST { acao: 'liberar' }                   → { liberadas: n }  (após o login: 'aguardando_pessoa' volta à fila)
 
@@ -162,8 +163,9 @@ async function executar(p, sb) {
       if (erro) throw new ErroHttp(400, erro)
       const ts = agora()
       let documentos = 0
-      if (arquivos.length) {
-        const inseridos = await ok(sb.from('documentos').insert(linhasDocumentos(t, arquivos, ts)).select('id'))
+      const docs = linhasDocumentos(t, arquivos, ts)
+      if (docs.length) {
+        const inseridos = await ok(sb.from('documentos').insert(docs).select('id'))
         documentos = inseridos.length
       }
       let baixa = false
@@ -172,8 +174,11 @@ async function executar(p, sb) {
           .eq('id', t.obrigacao_id).neq('status', 'concluido').select('id'))
         baixa = r.length > 0
       }
-      const partes = [arquivos.length ? `${arquivos.length} arquivo(s) no gestor` : 'Concluída (resposta no resumo)']
+      const prints = arquivos.length - docs.length
+      const partes = [documentos ? `${documentos} arquivo(s) no gestor` : 'Concluída (resposta no resumo)']
+      if (prints) partes.push(`${prints} print(s) de comprovação`)
       if (baixa) partes.push('obrigação concluída')
+      if (p.aviso) partes.push(String(p.aviso).slice(0, 200))
       await ok(sb.from('tarefas_robo').update({
         status: 'ok', robo_mensagem: partes.join(' · '), robo_em: ts, atualizado_em: ts,
         resumo: p.resumo != null ? String(p.resumo).slice(0, 4000) : t.resumo,

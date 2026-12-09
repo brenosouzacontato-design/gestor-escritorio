@@ -145,6 +145,18 @@ export function arquivosDaEntrega(pastaTarefa, nomes, extensoes = EXTENSOES_ENTR
   return { arquivos: [...new Set(achados)], faltando }
 }
 
+// Entrega no fim de uma tarefa com status "ok". Tarefa livre que grava algo
+// (fechar folha, calcular) costuma terminar só com o print da tela de
+// confirmação: o print listado vale como comprovante, não como falta.
+export function entregaFinal(pastaTarefa, nomes, { livre = false } = {}) {
+  const docs = arquivosDaEntrega(pastaTarefa, nomes)
+  if (!livre || !nomes.length) return docs
+  const prints = arquivosDaEntrega(pastaTarefa, nomes, EXTENSOES_CONFERENCIA)
+  const arquivos = [...new Set([...docs.arquivos, ...prints.arquivos])]
+  const faltando = nomes.filter((n) => !arquivos.some((a) => basename(a) === n))
+  return { arquivos, faltando }
+}
+
 // Argumentos do `claude -p`. O prompt vai pelo stdin.
 export function argsClaude({ mcpConfig, maxTurnos, sessao, pastaTarefa }) {
   const a = [
