@@ -8,7 +8,8 @@
 //   POST { acao: 'pegar' }                     → { tarefa | null }  (a mais antiga na fila, já 'processando';
 //                                                 antes cria as tarefas das agendas mensais vencidas e
 //                                                 pula as agendadas para depois)
-//   POST { acao: 'marcar', id, status?, mensagem?, resumo?, sessao_claude?, custo_usd?, arquivos? } → { ok }
+//   POST { acao: 'marcar', id, status?, mensagem?, resumo?, sessao_claude?, custo_usd?, arquivos?, uso? } → { ok }
+//                                                 (uso = { segundos, passos } da rodada; soma em parametros.uso)
 //                                                 (arquivos só com status 'aguardando_aprovacao': print da conferência)
 //   POST { acao: 'upload', id, nome, n? }      → { path, url }  (PUT do arquivo direto no storage)
 //   POST { acao: 'concluir', id, resumo?, arquivos: [{path,nome,tamanho}], sessao_claude?, custo_usd? }
@@ -18,7 +19,7 @@
 const { createClient } = require('@supabase/supabase-js')
 const {
   STATUS_DO_WORKER, tokenConfere, caminhoArquivo, validarArquivos, linhasDocumentos,
-  proximaExecucao, competenciaDaAgenda,
+  proximaExecucao, competenciaDaAgenda, somarUso,
 } = require('./lib/tarefasClaude')
 
 const BUCKET = 'documentos'
@@ -136,6 +137,7 @@ async function executar(p, sb) {
       if (p.resumo != null) patch.resumo = String(p.resumo).slice(0, 4000) || null
       if (p.sessao_claude) patch.sessao_claude = String(p.sessao_claude).slice(0, 100)
       if (Number.isFinite(Number(p.custo_usd)) && p.custo_usd != null) patch.custo_usd = Number(p.custo_usd)
+      if (p.uso) patch.parametros = somarUso(t.parametros, p.uso)
       if (p.arquivos != null && p.status === 'aguardando_aprovacao') {
         const { arquivos, erro } = validarArquivos(t.id, p.arquivos)
         if (erro) throw new ErroHttp(400, erro)
@@ -178,6 +180,7 @@ async function executar(p, sb) {
         arquivos, arquivo_path: arquivos[0] ? arquivos[0].path : null, arquivo_nome: arquivos[0] ? arquivos[0].nome : null,
         sessao_claude: p.sessao_claude ? String(p.sessao_claude).slice(0, 100) : t.sessao_claude,
         custo_usd: Number.isFinite(Number(p.custo_usd)) && p.custo_usd != null ? Number(p.custo_usd) : t.custo_usd,
+        ...(p.uso ? { parametros: somarUso(t.parametros, p.uso) } : {}),
       }).eq('id', t.id).eq('status', 'processando'))
       return { ok: true, documentos, baixa }
     }

@@ -130,7 +130,20 @@ function competenciaDaAgenda(ref, quando) {
   return `${String(mes).padStart(2, '0')}/${ano}`
 }
 
+// Uso da assinatura de uma tarefa, guardado em tarefas_robo.parametros.uso.
+// Soma as rodadas (a aprovação retoma a tarefa e gasta de novo).
+function somarUso(parametros, uso) {
+  const base = parametros && typeof parametros === 'object' && !Array.isArray(parametros) ? parametros : {}
+  const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0)
+  const seg = n(uso && uso.segundos)
+  const passos = n(uso && uso.passos)
+  if (!seg && !passos) return base
+  const antes = base.uso || {}
+  return { ...base, uso: { segundos: n(antes.segundos) + seg, passos: n(antes.passos) + passos, rodadas: n(antes.rodadas) + 1 } }
+}
+
 module.exports = {
+  somarUso,
   PASTA, MIMES, STATUS_DO_WORKER, MAX_ARQUIVOS,
   tokenConfere, nomeSeguro, caminhoArquivo, validarArquivos, linhasDocumentos, extensao,
   proximaExecucao, competenciaDaAgenda,

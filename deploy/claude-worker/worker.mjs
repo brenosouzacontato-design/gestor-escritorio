@@ -142,7 +142,8 @@ async function processar(t) {
     : { status: 'erro', resumo: '', arquivos: [],
         mensagem: saida.erro || saida.codigo ? `O Claude parou sem terminar: ${(saida.texto || saida.stderr || '').slice(0, 300)}`
           : 'O Claude terminou sem gravar o resultado.' }
-  const meta = { sessao_claude: saida.sessao || undefined, custo_usd: saida.custo ?? undefined, resumo: res.resumo }
+  const uso = saida.segundos != null || saida.passos != null ? { segundos: saida.segundos || 0, passos: saida.passos || 0 } : undefined
+  const meta = { sessao_claude: saida.sessao || undefined, custo_usd: saida.custo ?? undefined, resumo: res.resumo, uso }
 
   if (res.status === 'login') {
     await gestor('marcar', { id: t.id, status: 'aguardando_pessoa', mensagem: 'Sessão do OneFlow caiu: entre pelo worker no PC.', ...meta })
@@ -173,7 +174,7 @@ async function processar(t) {
   // tarefa livre pode ser só uma conferência: a resposta é o resumo, sem arquivo
   if (!arquivos.length && t.tipo === 'livre' && !res.arquivos.length) {
     await gestor('concluir', { id: t.id, arquivos: [], ...meta })
-    return log(`✔ ${empresa}: concluída sem arquivo${saida.custo != null ? ` · US$ ${Number(saida.custo).toFixed(2)}` : ''}`)
+    return log(`✔ ${empresa}: concluída sem arquivo${uso ? ` · ${uso.segundos}s, ${uso.passos} passos` : ''}`)
   }
   if (!arquivos.length) {
     await gestor('marcar', { id: t.id, status: 'erro', mensagem: `O Claude disse que terminou, mas não há arquivo baixado${faltando.length ? ` (${faltando.join(', ')})` : ''}.`, ...meta })
@@ -185,7 +186,7 @@ async function processar(t) {
     subidos.push(await subir(t.id, a, n))
   }
   const r = await gestor('concluir', { id: t.id, arquivos: subidos, ...meta })
-  log(`✔ ${empresa}: ${subidos.length} arquivo(s)${r.baixa ? ', obrigação concluída' : ''}${saida.custo != null ? ` · US$ ${Number(saida.custo).toFixed(2)}` : ''}`)
+  log(`✔ ${empresa}: ${subidos.length} arquivo(s)${r.baixa ? ', obrigação concluída' : ''}${meta.uso ? ` · ${meta.uso.segundos}s, ${meta.uso.passos} passos` : ''}`)
 }
 
 async function uma() {
