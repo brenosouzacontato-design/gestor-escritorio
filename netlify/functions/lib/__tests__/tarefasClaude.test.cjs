@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { tokenConfere, nomeSeguro, caminhoArquivo, validarArquivos, linhasDocumentos, proximaExecucao, competenciaDaAgenda } = require('../tarefasClaude')
+const { tokenConfere, nomeSeguro, caminhoArquivo, validarArquivos, linhasDocumentos, proximaExecucao, competenciaDaAgenda, somarUso } = require('../tarefasClaude')
 
 const ID = '11111111-2222-3333-4444-555555555555'
 
@@ -65,4 +65,13 @@ test('competenciaDaAgenda: mês anterior, atual ou nenhuma', () => {
 test('linhasDocumentos da tarefa livre', () => {
   const [l] = linhasDocumentos({ cliente_id: 'c', tipo: 'livre' }, [{ path: 'p', nome: 'n.pdf', mime: 'application/pdf', tamanho: 3 }], 'agora')
   assert.equal(l.tipo_documento_sugerido, 'TAREFA DO CLAUDE')
+})
+
+test('somarUso acumula as rodadas e ignora lixo', () => {
+  const a = somarUso({ outra: 1 }, { segundos: 80, passos: 25 })
+  assert.deepEqual(a, { outra: 1, uso: { segundos: 80, passos: 25, rodadas: 1 } })
+  const b = somarUso(a, { segundos: 40.4, passos: 10 })
+  assert.deepEqual(b.uso, { segundos: 120, passos: 35, rodadas: 2 })
+  assert.deepEqual(somarUso(null, {}), {})
+  assert.deepEqual(somarUso([], { segundos: -5 }), {})
 })

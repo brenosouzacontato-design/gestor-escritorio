@@ -33,6 +33,16 @@ const STATUS = {
 }
 
 const dataHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
+// Uso da assinatura do Claude (não é cobrado à parte): tempo de trabalho e passos
+// (cada ida e volta com o navegador). Gravado pelo worker em parametros.uso.
+const DICA_USO = 'Consumo da sua assinatura do Claude (não é cobrado à parte): tempo de trabalho e passos no navegador. Quanto mais, mais perto do limite de uso.'
+const usoDe = (t) => (t.parametros && t.parametros.uso) || null
+function textoUso(u) {
+  const min = Math.floor((u.segundos || 0) / 60)
+  const seg = (u.segundos || 0) % 60
+  const tempo = min ? `${min} min${seg ? ` ${seg} s` : ''}` : `${seg} s`
+  return `${tempo} · ${u.passos || 0} passos`
+}
 const agendadaFutura = (t) => t.status === 'na_fila' && t.agendada_para && new Date(t.agendada_para) > new Date()
 
 function competencias() {
@@ -237,7 +247,7 @@ function LinhaTarefa({ t, onMudou }) {
         </div>
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: cor }}>{rot}{chave === 'agendada' ? ` · ${dataHora(t.agendada_para)}` : ''}</div>
-          {t.custo_usd != null && <div style={suave}>US$ {Number(t.custo_usd).toFixed(2)}</div>}
+          {usoDe(t) && <div style={suave} title={DICA_USO}>{textoUso(usoDe(t))}</div>}
         </div>
       </div>
 
@@ -349,6 +359,16 @@ export default function TarefasClaudePage() {
   }, [filtro]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const aprovar = (tarefas || []).filter((t) => t.status === 'aguardando_aprovacao').length
+  const usoMes = useMemo(() => {
+    const inicio = new Date(); inicio.setDate(1); inicio.setHours(0, 0, 0, 0)
+    const doMes = (tarefas || []).filter((t) => usoDe(t) && new Date(t.criado_em) >= inicio)
+    if (!doMes.length) return null
+    return {
+      n: doMes.length,
+      segundos: doMes.reduce((a, t) => a + (usoDe(t).segundos || 0), 0),
+      passos: doMes.reduce((a, t) => a + (usoDe(t).passos || 0), 0),
+    }
+  }, [tarefas])
 
   return (
     <div className="page" style={{ maxWidth: 900 }}>
@@ -374,6 +394,11 @@ export default function TarefasClaudePage() {
           </button>
         </div>
 
+        {aba === 'fila' && filtro === 'todas' && usoMes && (
+          <div style={{ ...suave, marginBottom: 6 }} title={DICA_USO}>
+            Uso neste mês: {textoUso(usoMes)} em {usoMes.n} tarefa(s)
+          </div>
+        )}
         {aba === 'agenda' && <Agendas agendas={agendas} clientes={clientes} onMudou={carregar} />}
         {aba === 'fila' && (tarefas == null
           ? <div style={suave}>Carregando…</div>

@@ -54,9 +54,10 @@ test('lerResultado tolera cercas e BOM, e nunca lança', () => {
   assert.equal(lerResultado('{"status":"talvez"}').status, 'erro')
 })
 
-test('lerSaidaClaude pega sessão e custo', () => {
-  const s = lerSaidaClaude('aviso qualquer\n{"type":"result","is_error":false,"result":"ok","session_id":"abc","total_cost_usd":0.42}')
-  assert.deepEqual(s, { sessao: 'abc', custo: 0.42, erro: false, texto: 'ok' })
+test('lerSaidaClaude pega sessão, custo e uso', () => {
+  const s = lerSaidaClaude('aviso qualquer\n{"type":"result","is_error":false,"result":"ok","session_id":"abc","total_cost_usd":0.42,"duration_ms":80400,"num_turns":25}')
+  assert.deepEqual(s, { sessao: 'abc', custo: 0.42, erro: false, texto: 'ok', segundos: 80, passos: 25 })
+  assert.equal(lerSaidaClaude('{"type":"result","session_id":"x"}').segundos, null)
   assert.equal(lerSaidaClaude('').erro, true)
 })
 

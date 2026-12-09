@@ -103,11 +103,16 @@ export function lerSaidaClaude(stdout) {
     try {
       const o = JSON.parse(l)
       if (o && typeof o === 'object' && ('session_id' in o || o.type === 'result')) {
-        return { sessao: o.session_id || null, custo: o.total_cost_usd ?? null, erro: !!o.is_error, texto: o.result || '' }
+        return {
+          sessao: o.session_id || null, custo: o.total_cost_usd ?? null, erro: !!o.is_error, texto: o.result || '',
+          // uso da assinatura: tempo de trabalho e passos (idas e vindas com o navegador)
+          segundos: Number.isFinite(o.duration_ms) ? Math.round(o.duration_ms / 1000) : null,
+          passos: Number.isFinite(o.num_turns) ? o.num_turns : null,
+        }
       }
     } catch { /* linha que não é JSON */ }
   }
-  return { sessao: null, custo: null, erro: true, texto: String(stdout || '').slice(-500) }
+  return { sessao: null, custo: null, erro: true, texto: String(stdout || '').slice(-500), segundos: null, passos: null }
 }
 
 function listarRecursivo(pasta) {
