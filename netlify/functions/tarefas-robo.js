@@ -199,7 +199,9 @@ async function executar(p, event, sb) {
       const t = await tarefa(sb, p.id)
       if (t.status !== 'erro') throw new ErroHttp(409, 'Só tarefa com erro volta para a fila.')
       const [nova] = await ok(sb.from('tarefas_robo')
-        .update({ status: 'na_fila', robo_mensagem: null, atualizado_em: new Date().toISOString() })
+        // aprovação vale para o que foi conferido: depois de um erro, o Claude prepara de novo e pede outra
+        .update({ status: 'na_fila', robo_mensagem: null, atualizado_em: new Date().toISOString(),
+          ...(t.aprovado_em ? { aprovado_em: null, aprovado_por: null, sessao_claude: null } : {}) })
         .eq('id', t.id).eq('status', 'erro').select('*'))
       if (!nova) throw new ErroHttp(409, 'A tarefa mudou enquanto isso; atualize a tela.')
       return { tarefa: nova }
