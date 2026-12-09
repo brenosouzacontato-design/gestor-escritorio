@@ -170,7 +170,7 @@ async function executar(p, sb) {
           .eq('id', t.obrigacao_id).neq('status', 'concluido').select('id'))
         baixa = r.length > 0
       }
-      const partes = [`${arquivos.length} arquivo(s) no gestor`]
+      const partes = [arquivos.length ? `${arquivos.length} arquivo(s) no gestor` : 'Concluída (resposta no resumo)']
       if (baixa) partes.push('obrigação concluída')
       await ok(sb.from('tarefas_robo').update({
         status: 'ok', robo_mensagem: partes.join(' · '), robo_em: ts, atualizado_em: ts,

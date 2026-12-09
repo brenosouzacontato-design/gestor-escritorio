@@ -17,6 +17,8 @@ import {
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 16, marginBottom: 14 }
 const suave = { color: 'var(--text3)', fontSize: 12 }
 const campo = { width: '100%', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', fontSize: 13, background: 'var(--surface)', color: 'var(--text1)', boxSizing: 'border-box' }
+// o CSS global dá largura a todo input; rádio e caixinha ficam do tamanho natural
+const marcador = { width: 'auto', margin: 0, flex: 'none' }
 const rotulo = { fontSize: 12, color: 'var(--text2)', fontWeight: 600, display: 'block', marginBottom: 4 }
 
 const STATUS = {
@@ -55,7 +57,7 @@ function EscolherEmpresas({ clientes, marcadas, onMudar }) {
       <div style={{ maxHeight: 170, overflowY: 'auto', border: '1px solid var(--border)', borderTop: 'none', borderRadius: '0 0 var(--r-sm) var(--r-sm)' }}>
         {lista.slice(0, 200).map((c) => (
           <label key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '5px 10px', fontSize: 13, cursor: 'pointer' }}>
-            <input type="checkbox" checked={marcadas.includes(c.id)} onChange={() => alternar(c.id)} />
+            <input type="checkbox" style={marcador} checked={marcadas.includes(c.id)} onChange={() => alternar(c.id)} />
             <span style={{ flex: 1 }}>{c.nome}</span>
             {!c.cnpj && <span style={{ ...suave, color: 'var(--warn)' }}>sem CNPJ</span>}
           </label>
@@ -154,7 +156,7 @@ function NovaTarefa({ clientes, obrigacoes, onCriada }) {
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
           {[['agora', 'Assim que possível'], ['data', 'Numa data e hora'], ['mensal', 'Todo mês']].map(([v, t]) => (
             <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-              <input type="radio" name="quando" checked={quando === v} onChange={() => setQuando(v)} /> {t}
+              <input type="radio" name="quando" style={marcador} checked={quando === v} onChange={() => setQuando(v)} /> {t}
             </label>
           ))}
         </div>
@@ -189,7 +191,7 @@ function NovaTarefa({ clientes, obrigacoes, onCriada }) {
           </select>
           {obrigacaoId && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginTop: 6 }}>
-              <input type="checkbox" checked={darBaixa} onChange={(e) => setDarBaixa(e.target.checked)} />
+              <input type="checkbox" style={marcador} checked={darBaixa} onChange={(e) => setDarBaixa(e.target.checked)} />
               Dar baixa na obrigação quando a tarefa terminar (os arquivos ficam ligados a ela)
             </label>
           )}
