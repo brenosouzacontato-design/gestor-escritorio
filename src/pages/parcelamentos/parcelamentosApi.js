@@ -18,10 +18,10 @@ import { lerGuiaParcelamento } from './leitorGuiaParcelamento';
 import { perguntarAvisoPainel } from '../../lib/avisoPainelFila';
 import {
   ORIGENS, sugerirCliente, acharOuCriarParcelamento, acharObrigacaoParcelamento, camposGuiaParcelamento, criarTarefaParcelamento,
-  criarObrigacoesParcelamento,
+  criarObrigacoesParcelamento, sugestaoManual, dadosGuiaManual,
 } from '../../lib/guiaParcelamento';
 
-export { ORIGENS, sugerirCliente };
+export { ORIGENS, sugerirCliente, sugestaoManual, dadosGuiaManual };
 
 const BUCKET = 'documentos';
 
@@ -124,6 +124,8 @@ export async function prepararImportacao(arquivos, clientes, parcelamentos) {
       Object.assign(item, sugerirCliente(item.dados, clientes, parcelamentos));
     } catch (e) {
       item.erro = e.message;
+      // PDF que não deu pra ler: dá pra digitar os dados da guia (ver sugestaoManual)
+      item.podeManual = true;
     }
     itens.push(item);
   }
