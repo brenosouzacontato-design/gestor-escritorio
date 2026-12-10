@@ -91,7 +91,7 @@ function resumirNfse(xml) {
 
 // Evento: chave da nota e código do evento (eNNNNNN dentro do pedido)
 function lerEvento(xml) {
-  const chave = (/<chNFSe>(\d{50})<\/chNFSe>/.exec(xml) || [])[1]
+  const chave = (/<chNFSe>([0-9A-Za-z]{50})<\/chNFSe>/.exec(xml) || [])[1]
   const codigo = (/<e(\d{6})[\s>]/.exec(xml) || [])[1]
   return chave && codigo ? { chave, codigo: Number(codigo) } : null
 }

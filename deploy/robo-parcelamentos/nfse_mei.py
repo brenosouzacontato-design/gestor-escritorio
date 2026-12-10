@@ -115,7 +115,7 @@ def ler_valor(texto: str) -> float:
 def dados_xml(xml: str) -> dict:
     """Número e chave de acesso (50 dígitos) da NFS-e autorizada."""
     numero = re.search(r"<nNFSe>(\d+)</nNFSe>", xml)
-    chave = re.search(r'Id="NFS(\d{50})"', xml) or re.search(r"<chNFSe>(\d{50})</chNFSe>", xml)
+    chave = re.search(r'Id="NFS([0-9A-Za-z]{50})"', xml) or re.search(r"<chNFSe>([0-9A-Za-z]{50})</chNFSe>", xml)
     return {"numero": numero.group(1) if numero else None, "chave": chave.group(1) if chave else None}
 
 
@@ -522,9 +522,10 @@ def emitir(t: Tela, n: dict, nome: str) -> None:
 
 
 def chave_da_tela(page: Page) -> str | None:
-    """Chave de acesso da tela "A NFS-e foi gerada com sucesso"."""
+    """Chave de acesso da tela "A NFS-e foi gerada com sucesso". Desde 12/2026 o código
+    final da chave tem letras (ex.: ...5261270000IAUI3): 50 caracteres, não só dígitos."""
     try:
-        m = re.search(r"Chave de Acesso:?\s*(\d{50})", page.inner_text("body"))
+        m = re.search(r"Chave de Acesso:?\s*([0-9A-Za-z]{50})\b", page.inner_text("body"))
     except Exception:  # noqa: BLE001
         return None
     return m.group(1) if m else None
