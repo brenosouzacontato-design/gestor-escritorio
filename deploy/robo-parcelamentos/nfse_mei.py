@@ -337,10 +337,11 @@ def tipo_emitente(t: Tela) -> None:
     if not marcado:
         log.info("Pergunta 'emitir esta NFS-e como?' não apareceu; segue.")
         return
-    # o portal libera o resto do formulário e carrega o emitente
+    # o portal libera o resto do formulário e carrega o emitente. "Compra governamental"
+    # continua desabilitada para MEI: o sinal é o rádio do tomador ("Onde está localizado").
     try:
         page.wait_for_function(
-            "() => { const r = document.querySelector('input[type=radio][name=EhCompraGovernamental]');"
+            "() => { const r = document.querySelector('input[type=radio][name=\"Tomador.LocalDomicilio\"]');"
             " return !r || !r.disabled }", timeout=ESPERA)
     except Exception:  # noqa: BLE001
         t.print("tipo-emitente-bloqueado", html=True)
