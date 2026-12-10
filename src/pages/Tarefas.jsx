@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { Trash2Icon, CheckIcon, XIcon, SaveIcon, MessageSquareIcon, PlusIcon, GripVerticalIcon, SendIcon, TruckIcon,
   BellIcon, BellRingIcon, CalendarIcon, Building2Icon, ArchiveIcon, CircleDashedIcon, Loader2Icon, HourglassIcon, CheckCircle2Icon,
-  AlertTriangleIcon, ArrowLeftIcon, SearchIcon } from 'lucide-react'
+  AlertTriangleIcon, ArrowLeftIcon, SearchIcon, ListChecksIcon } from 'lucide-react'
 import { useStore } from '../store'
 import { DeptChip, PriDot, fmtDate } from '../components/shared'
 import { supabase } from '../lib/supabase'
@@ -10,6 +10,7 @@ import { BotaoAnexos, AnexosItemModal } from '../components/AnexosItem'
 import ModalLembrete from '../components/ModalLembrete'
 import AvisosAparelho from '../components/AvisosAparelho'
 import { estaArquivada, diasDesdeConclusao, situacaoPrazo, dataConclusao, DIAS_PARA_ARQUIVAR } from '../lib/tarefasPrazo'
+import TarefasPorTarefa from './TarefasPorTarefa'
 
 const DEPTS = [
   { id: 'todos', label: 'Todos' },
@@ -84,6 +85,9 @@ export default function Tarefas({ onAddTarefa, highlightTaskId, onHighlightConsu
 
   // Concluídas há 7 dias ou mais saem do quadro (ficam em "Arquivadas")
   const [verArquivadas, setVerArquivadas] = useState(false)
+  // "Por tarefa": a mesma tarefa em várias empresas (ex.: criada em lote),
+  // para conferir em quais caiu e excluir as erradas.
+  const [verPorTarefa,  setVerPorTarefa]  = useState(false)
   const [buscaArquivo,  setBuscaArquivo]  = useState('')
   const anexosDaTarefa = (id) => anexos.filter(a => a.tarefa_id === id)
   const enviarAnexo = async (arquivo, { darBaixa }) => {
@@ -219,11 +223,26 @@ export default function Tarefas({ onAddTarefa, highlightTaskId, onHighlightConsu
         </div>
         <span style={{ marginLeft:'auto' }} />
         <AvisosAparelho />
-        <button className={`btn btn-sm ${verArquivadas ? 'btn-accent' : ''}`} onClick={() => setVerArquivadas(v => !v)}
+        {!clienteFixo && (
+          <button className={`btn btn-sm ${verPorTarefa ? 'btn-accent' : ''}`} onClick={() => { setVerPorTarefa(v => !v); setVerArquivadas(false) }}
+            title="Ver por tarefa em quais empresas ela está e excluir as atribuídas por engano">
+            {verPorTarefa ? <><ArrowLeftIcon size={12} /> Voltar ao quadro</> : <><ListChecksIcon size={12} /> Por tarefa</>}
+          </button>
+        )}
+        <button className={`btn btn-sm ${verArquivadas ? 'btn-accent' : ''}`} onClick={() => { setVerArquivadas(v => !v); setVerPorTarefa(false) }}
           title={`Tarefas concluídas há ${DIAS_PARA_ARQUIVAR} dias ou mais saem do quadro e ficam aqui`}>
           {verArquivadas ? <><ArrowLeftIcon size={12} /> Voltar ao quadro</> : <><ArchiveIcon size={12} /> Arquivadas ({qtdArquivadas})</>}
         </button>
       </div>
+
+      {verPorTarefa && (
+        <TarefasPorTarefa
+          tarefas={filtered}
+          colunas={COLUNAS}
+          statusDe={getKanbanStatus}
+          onAbrir={t => setTarefaAberta(t)}
+          onExcluidas={fetchTarefas} />
+      )}
 
       {verArquivadas && (
         <div>
@@ -255,7 +274,7 @@ export default function Tarefas({ onAddTarefa, highlightTaskId, onHighlightConsu
       )}
 
       {/* Board Kanban — cada coluna rola sozinha e o cabeçalho dela fica fixo */}
-      {!verArquivadas && <div className="tarefas-quadro">
+      {!verArquivadas && !verPorTarefa && <div className="tarefas-quadro">
         {COLUNAS.map(col => {
           const cards = porColuna[col.id] || []
           const isDragTarget = dragOver === col.id
