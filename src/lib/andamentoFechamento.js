@@ -52,6 +52,39 @@ export function faltaEntregarEmpresa(guias = [], hoje = new Date()) {
     .sort(porVencimento)
 }
 
+// '11/2026' -> '2026-11'
+const mesDaCompetencia = (comp) => {
+  const [m, a] = String(comp || '').split('/')
+  return a && m ? `${a}-${m.padStart(2, '0')}` : ''
+}
+
+// Tarefa que entra na linha da competência: a marcada com ela; sem competência,
+// a aberta (ainda é trabalho a fazer) e a concluída que vencia no mês dela.
+export function tarefaDaCompetencia(t, competencia) {
+  if (t.competencia) return t.competencia === competencia
+  if (!t.concluida) return true
+  return !!t.vencimento && String(t.vencimento).slice(0, 7) === mesDaCompetencia(competencia)
+}
+
+// Contagens da linha da empresa na visão em linha do Fechamento: [feitas, total]
+// de atividades (tarefas), obrigações (concluída ou N/A conta como feita), guias
+// entregues ao cliente (enviada ou já aberta) e guias que o cliente visualizou
+// (abriu o painel depois da entrega ou baixou/copiou a guia).
+export function contagensFechamento({ obrigacoes = [], tarefas = [], guias = [] }) {
+  const obFeitas = obrigacoes.filter((o) => o.status === 'concluido' || o.status === 'nao_aplica').length
+  const entregues = guias.filter((g) => g.entregue_em || g.aberto_em).length
+  const vistas = guias.filter((g) => g.aberto_em || (g.entregue_em && g.visto_em)).length
+  return {
+    atividades: [tarefas.filter((t) => t.concluida).length, tarefas.length],
+    obrigacoes: [obFeitas, obrigacoes.length],
+    docsEntregues: [entregues, guias.length],
+    docsVistos: [vistas, guias.length],
+  }
+}
+
+// Status geral primeiro na lista: a entregar, aguardando cliente, entregue
+export const ORDEM_STATUS_GERAL = { a_entregar: 0, aguardando_cliente: 1, entregue: 2 }
+
 // Ordenações da tela. Empresa sem item na lista em questão vai pro fim.
 const primeiro = (lista) => (lista.length ? lista[0].dias ?? 9999 : Infinity)
 export const ORDENS_ANDAMENTO = {
@@ -63,5 +96,6 @@ export const ORDENS_ANDAMENTO = {
 
 export function ordenarAndamento(linhas, ordem = 'venc') {
   const cmp = (ORDENS_ANDAMENTO[ordem] || ORDENS_ANDAMENTO.venc).comparar
-  return [...linhas].sort((a, b) => cmp(a, b) || String(a.nome).localeCompare(String(b.nome)))
+  const st = (l) => ORDEM_STATUS_GERAL[l.status] ?? 0
+  return [...linhas].sort((a, b) => st(a) - st(b) || cmp(a, b) || String(a.nome).localeCompare(String(b.nome)))
 }
