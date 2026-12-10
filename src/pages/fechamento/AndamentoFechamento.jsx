@@ -133,7 +133,7 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
   if (rows.length === 0) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)', fontSize: 13, flex: 1 }}>Nenhuma empresa encontrada</div>
 
   return (
-    <div style={{ flex: 1, minWidth: 0, overflow: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         {Object.keys(STATUS).map((s) => (
           <SeloStatus key={s} status={s}>{STATUS[s].rotulo}: <b>{porStatus(s)}</b></SeloStatus>
