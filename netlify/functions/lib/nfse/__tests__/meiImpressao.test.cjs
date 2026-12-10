@@ -41,3 +41,11 @@ test('gera o PDF do DANFSe', async () => {
   const pdf = await desenharDanfse(await camposDaImpressao(HTML, { competencia: '2026-11-09', buscarIbge }))
   assert.strictEqual(pdf.subarray(0, 5).toString(), '%PDF-')
 })
+
+test('chave nova com letras no fim (12/2026) monta a nota com o número certo', async () => {
+  const nova = '311860122695370060001070000000000005261270000IAUI3'
+  const html = HTML.split('31241042211222333000181000000000000526114018684686').join(nova)
+  const campos = await camposDaImpressao(html, { competencia: '2026-12-10', buscarIbge })
+  assert.strictEqual(campos.chave, nova)
+  assert.strictEqual(campos.identificacao.numero, '5')
+})

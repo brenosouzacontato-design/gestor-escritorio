@@ -143,7 +143,8 @@ async function camposDaImpressao(html, { competencia = '', buscarIbge = buscarCo
   const fed = s['Tributação Federal'] || {}
   const tot = s['Total dos tributos'] || {}
 
-  const chave = digitos(idNfse['Chave de acesso'])
+  // desde 12/2026 o código final da chave tem letras (…5261270000IAUI3): 50 caracteres alfanuméricos
+  const chave = String(idNfse['Chave de acesso'] || '').replace(/[^0-9A-Za-z]/g, '')
   if (chave.length !== 50) throw new Error('Página da nota sem a chave de acesso: não é a versão para impressão da NFS-e')
   const numero = String(Number(chave.slice(23, 36)))
   const buscar = (nome, uf) => buscarIbge(nome, uf)
