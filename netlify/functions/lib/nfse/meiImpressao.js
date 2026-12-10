@@ -133,15 +133,19 @@ async function pessoa(sec, { codigoIbge, buscar }) {
 // Campos do DANFSe (mesmo formato de danfse.extrairCampos) a partir da página de impressão.
 async function camposDaImpressao(html, { competencia = '', buscarIbge = buscarCodigoIbge } = {}) {
   const s = lerImpressao(html)
-  const idNfse = s['Identificação da NFS-e'] || {}
-  const idDps = s['Identificação do DPS'] || {}
-  const emit = s.Emitente || {}
-  const mun = s['Tributação Municipal'] || {}
-  const outras = s['Outras Informações'] || {}
+  // Layout de 12/2026 renomeou os painéis (antigo || novo): Identificação → Informações,
+  // Emitente → Prestador/Fornecedor, Tomador → Tomador/Adquirente, Tributação Municipal → ISSQN,
+  // Tributação Federal → Outros Tributos; "Outras Informações" foi para "Informações da NFS-e".
+  const idNfse = s['Identificação da NFS-e'] || s['Informações da NFS-e'] || {}
+  const idDps = s['Identificação do DPS'] || s['Informações da DPS'] || {}
+  const emit = s.Emitente || s['Prestador/Fornecedor'] || {}
+  const mun = s['Tributação Municipal'] || s.ISSQN || {}
+  const outras = s['Outras Informações'] || idNfse
   const serv = s['Serviço Prestado'] || {}
   const compl = s['Informações Complementares'] || {}
-  const fed = s['Tributação Federal'] || {}
+  const fed = s['Tributação Federal'] || s['Outros Tributos'] || {}
   const tot = s['Total dos tributos'] || {}
+  const situacaoNfse = outras['Situação da NFS-e'] || idNfse['Situação']
 
   // desde 12/2026 o código final da chave tem letras (…5261270000IAUI3): 50 caracteres alfanuméricos
   const chave = String(idNfse['Chave de acesso'] || '').replace(/[^0-9A-Za-z]/g, '')
@@ -200,11 +204,11 @@ async function camposDaImpressao(html, { competencia = '', buscarIbge = buscarCo
       serie: ou(idDps['Série']),
       dhEmi: dataHora(idDps['Data de emissão']),
       emitente: 'Prestador',
-      situacao: C_STAT[codigoDe(outras['Situação da NFS-e'])] || ou(semCodigo(outras['Situação da NFS-e'])),
+      situacao: C_STAT[codigoDe(situacaoNfse)] || ou(semCodigo(situacaoNfse)),
       finalidade: TRACO,
     },
     prestador,
-    tomador: await pessoa(s.Tomador, { buscar }),
+    tomador: await pessoa(s.Tomador || s['Tomador/Adquirente'], { buscar }),
     destinatario: await pessoa(s['Destinatário'] || s['Destinatário da Operação'], { buscar }),
     destinatarioEhTomador: false,
     intermediario: await pessoa(s['Intermediário'] || s['Intermediário da Operação'], { buscar }),
@@ -224,7 +228,7 @@ async function camposDaImpressao(html, { competencia = '', buscarIbge = buscarCo
       processo: ou(mun['Número processo suspensão']),
       beneficio: ou(semCodigo(mun['Benefício Municipal - BM'])),
       calculoBM: valor(mun['Total Benefício Municipal']),
-      deducoes: valor(mun['Total Deduções/Reduções']),
+      deducoes: valor(mun['Total Deduções/Reduções'] ?? mun['Total Ajustes BC ISSQN']),
       descontoIncond: valor(mun['Desconto incondicionado']),
       bc: valor(mun['Base de Cálculo']),
       aliquota: valor(mun['Alíquota'], '%'),
@@ -248,7 +252,7 @@ async function camposDaImpressao(html, { competencia = '', buscarIbge = buscarCo
     totais: {
       servico: servico ? reais(servico) : TRACO,
       descontoIncond: valor(mun['Desconto incondicionado']),
-      descontoCond: TRACO,
+      descontoCond: mun['Desconto condicionado'] != null ? valor(mun['Desconto condicionado']) : TRACO,
       retencoes: retido ? reais(retido) : TRACO,
       liquido: servico ? reais(servico - retido - numeroBr(mun['Desconto incondicionado'])) : TRACO,
       ibscbs: TRACO,
