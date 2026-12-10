@@ -54,7 +54,7 @@ function SeloStatus({ status, children }) {
   const { rotulo, Icon } = STATUS[status] || STATUS.a_entregar
   return (
     <span className={`fech-status fech-st-${status}`} title={rotulo}>
-      <Icon size={13} aria-hidden="true" />
+      <Icon size={15} aria-hidden="true" />
       {children ?? <span className="fech-status-rotulo">{rotulo}</span>}
     </span>
   )
@@ -72,7 +72,7 @@ function Progresso({ col, valor, detalhe }) {
   return (
     <span className={`fech-prog ${col.classe}`} title={titulo}>
       <span className={`fech-prog-num ${total === 0 ? 'vazio' : ''}`}>
-        <Icon size={14} aria-hidden="true" className={ok ? 'fech-ok' : ''} />
+        <Icon size={18} strokeWidth={2.4} aria-hidden="true" className={ok ? 'fech-ok' : ''} />
         {total === 0 ? '—' : ok ? total : `${feitas}/${total}`}
       </span>
       <span className="fech-barra" style={{ visibility: total ? 'visible' : 'hidden' }}>
