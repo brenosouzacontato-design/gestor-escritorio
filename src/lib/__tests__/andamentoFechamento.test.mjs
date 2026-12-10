@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { diasAte, pendenciasEmpresa, faltaEntregarEmpresa, ordenarAndamento, tomPendencia } from '../andamentoFechamento.js'
+import { diasAte, pendenciasEmpresa, faltaEntregarEmpresa, ordenarAndamento, tomPendencia, contagensFechamento, tarefaDaCompetencia } from '../andamentoFechamento.js'
 
 const hoje = new Date(2026, 11, 7, 15, 30) // 07/12/2026, à tarde
 
@@ -50,4 +50,30 @@ test('ordenação por próximo vencimento e por falta entregar', () => {
   assert.deepEqual(ordenarAndamento(linhas, 'entregar').map((l) => l.nome), ['A', 'C', 'B'])
   assert.deepEqual(ordenarAndamento(linhas, 'pct').map((l) => l.nome), ['C', 'A', 'B'])
   assert.deepEqual(ordenarAndamento(linhas, 'nome').map((l) => l.nome), ['A', 'B', 'C'])
+})
+
+test('status geral vem primeiro: a entregar, aguardando cliente, entregue', () => {
+  const linhas = [
+    { nome: 'A', status: 'entregue', pct: 0, pendencias: [], faltaEntregar: [] },
+    { nome: 'B', status: 'aguardando_cliente', pct: 0, pendencias: [], faltaEntregar: [] },
+    { nome: 'C', status: 'a_entregar', pct: 0, pendencias: [], faltaEntregar: [] },
+  ]
+  assert.deepEqual(ordenarAndamento(linhas, 'nome').map((l) => l.nome), ['C', 'B', 'A'])
+})
+
+test('contagens da linha: atividades, obrigações, docs entregues e vistos', () => {
+  const c = contagensFechamento({
+    obrigacoes: [{ status: 'concluido' }, { status: 'nao_aplica' }, { status: 'pendente' }, { status: 'vencido' }],
+    tarefas: [{ concluida: true }, { concluida: false }],
+    guias: [{}, { entregue_em: 'x' }, { entregue_em: 'x', visto_em: 'y' }, { aberto_em: 'z' }, { entrega_erro: 'e' }],
+  })
+  assert.deepEqual(c, { atividades: [1, 2], obrigacoes: [2, 4], docsEntregues: [3, 5], docsVistos: [2, 5] })
+})
+
+test('tarefa da competência: marcada, aberta sem competência ou concluída no mês', () => {
+  assert.equal(tarefaDaCompetencia({ competencia: '11/2026', concluida: true }, '11/2026'), true)
+  assert.equal(tarefaDaCompetencia({ competencia: '10/2026', concluida: false }, '11/2026'), false)
+  assert.equal(tarefaDaCompetencia({ concluida: false }, '11/2026'), true)
+  assert.equal(tarefaDaCompetencia({ concluida: true, vencimento: '2026-11-20' }, '11/2026'), true)
+  assert.equal(tarefaDaCompetencia({ concluida: true, vencimento: '2026-10-20' }, '11/2026'), false)
 })
