@@ -86,6 +86,67 @@ export function interpretarTextoGuia(texto) {
   };
 }
 
+// ---------- GUIA PREENCHIDA À MÃO ----------
+// PDF que não dá pra ler (só imagem, guia escaneada ou impressa em PDF): o
+// escritório digita os dados da guia e o cadastro segue igual ao da guia lida.
+
+// Sugestão inicial a partir do nome do arquivo ("ENTRADA PARCELAMENTO DIVIDA
+// ATIVA 018049498_FULANO.pdf" → PGFN, conta 018049498).
+export function sugestaoManual(nomeArquivo = '', documento = '') {
+  const nome = semAcento(nomeArquivo);
+  const origem = /\bmei\b|parcmei/.test(nome) && !/divida|ativa|pgfn|sispar/.test(nome) ? 'PARCMEI' : 'PGFN';
+  const conta = /\b(\d{6,12})\b/.exec(nomeArquivo.replace(/[_.-]/g, ' '))?.[1] || '';
+  return { origem, conta, documento: soDigitos(documento), parcela: '1', totalParcelas: '', valor: '', vencimento: '' };
+}
+
+// "1.234,56", "300,5", "300.50" ou "300" → número
+function valorDigitado(v) {
+  const t = String(v ?? '').replace(/[^\d.,]/g, '');
+  if (!t) return null;
+  if (!t.includes(',') && /^\d+\.\d{1,2}$/.test(t)) return Number(t);
+  const n = brParaNumero(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+// Campos do formulário → mesmo formato de `interpretarTextoGuia`.
+// Devolve { dados } quando está completo, senão { faltando: [...] }.
+export function dadosGuiaManual(m, nomeDevedor = null) {
+  const faltando = [];
+  const origem = ORIGENS[m?.origem] ? m.origem : null;
+  const documentoDigitos = soDigitos(m?.documento);
+  const conta = soDigitos(m?.conta);
+  const parcela = Number(m?.parcela) || null;
+  const totalParcelas = Number(m?.totalParcelas) || null;
+  const valor = valorDigitado(m?.valor);
+  const vencimento = /^\d{4}-\d{2}-\d{2}$/.test(m?.vencimento || '') ? m.vencimento : null;
+  if (!origem) faltando.push('origem');
+  if (![11, 14].includes(documentoDigitos.length)) faltando.push('CPF/CNPJ do devedor');
+  if (!conta) faltando.push('nº do parcelamento');
+  if (!parcela) faltando.push('parcela');
+  if (!totalParcelas) faltando.push('total de parcelas');
+  if (parcela && totalParcelas && parcela > totalParcelas) faltando.push('parcela maior que o total');
+  if (valor == null || !(valor > 0)) faltando.push('valor');
+  if (!vencimento) faltando.push('vencimento');
+  if (faltando.length) return { faltando };
+  return {
+    dados: {
+      origem,
+      documento: documentoDigitos,
+      documentoDigitos,
+      nome: nomeDevedor || null,
+      conta,
+      parcela,
+      totalParcelas,
+      competencia: `${vencimento.slice(5, 7)}/${vencimento.slice(0, 4)}`,
+      vencimento,
+      valor,
+      linhaDigitavel: null,
+      numeroDocumento: null,
+      manual: true,
+    },
+  };
+}
+
 const normalizar = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
 // Empresa da guia: pelo CNPJ; senão por um parcelamento já cadastrado com o

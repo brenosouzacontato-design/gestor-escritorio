@@ -14,7 +14,7 @@ import EmpresaCombobox from '../../components/EmpresaCombobox'
 import CodigosAcessoSimples from './CodigosAcessoSimples'
 import {
   ORIGENS, listarParcelamentos, prepararImportacao, salvarGuia, urlDaGuia, atualizarParcelamento, vincularEmpresa,
-  solicitarBusca, cancelarBusca, buscaEmAndamento, enviarGuia,
+  solicitarBusca, cancelarBusca, buscaEmAndamento, enviarGuia, sugestaoManual, dadosGuiaManual,
 } from './parcelamentosApi'
 
 const fmtMoeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
@@ -83,12 +83,35 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
     setLendo(true)
     try {
       const novos = await prepararImportacao(pdfs, clientes, parcelamentos)
-      setItens((prev) => [...prev, ...novos.map((i) => ({ ...i, ignorar: i.duplicada || !!i.erro }))])
+      setItens((prev) => [...prev, ...novos.map((i) => ({
+        ...i,
+        // aberta dentro da empresa: guia sem empresa achada fica nela
+        ...(clienteFixo && !i.clienteId && !i.avulso ? { clienteId: clienteFixo, como: 'empresa aberta' } : {}),
+        ignorar: i.duplicada || !!i.erro,
+      }))])
     } catch (e) { show?.('Erro ao ler: ' + e.message) }
     setLendo(false)
   }
 
   const atualizarItem = (chave, patch) => setItens((prev) => prev.map((i) => (i.chave === chave ? { ...i, ...patch } : i)))
+
+  // ---------- guia preenchida à mão (PDF sem texto) ----------
+  const comManual = (it, manual, clienteId = it.clienteId) => {
+    const cli = clientes.find((c) => c.id === clienteId)
+    const r = dadosGuiaManual(manual, cli?.nome || null)
+    return { manual, dados: r.dados || null, faltando: r.faltando || [], ignorar: !r.dados }
+  }
+  const abrirManual = (it) => {
+    const cli = clientes.find((c) => c.id === it.clienteId)
+    atualizarItem(it.chave, comManual(it, sugestaoManual(it.arquivo.name, cli?.cnpj)))
+  }
+  const mudarManual = (it, patch) => atualizarItem(it.chave, comManual(it, { ...it.manual, ...patch }))
+  const escolherEmpresa = (it, id) => {
+    if (!it.manual) { atualizarItem(it.chave, { clienteId: id, como: 'manual' }); return }
+    const cli = clientes.find((c) => c.id === id)
+    const manual = it.manual.documento ? it.manual : { ...it.manual, documento: (cli?.cnpj || '').replace(/\D/g, '') }
+    atualizarItem(it.chave, { clienteId: id, como: 'manual', ...comManual(it, manual, id) })
+  }
   const prontos = itens.filter((i) => i.dados && !i.ignorar)
   const semEmpresa = prontos.filter((i) => !i.clienteId && !i.avulso).length
 
@@ -290,7 +313,7 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                 onChange={(e) => { adicionarArquivos(e.target.files); e.target.value = '' }} />
             </label></>}
         </div>
-        <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>DAS do PARCMEI ou DAS/DARF da PGFN (SISPAR) — PDF</div>
+        <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>DAS do PARCMEI ou DAS/DARF da PGFN (SISPAR) — PDF. Guia escaneada/só imagem: dá pra preencher os dados à mão.</div>
       </div>
 
       {itens.length > 0 && (
@@ -328,24 +351,68 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                 </div>
 
                 {it.erro && (
-                  <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 6, display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <div style={{ fontSize: 12, color: it.manual ? 'var(--text3)' : 'var(--danger)', marginTop: 6, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     <AlertTriangleIcon size={13} /> {it.erro}
+                    {it.podeManual && !it.manual && (
+                      <button className="btn btn-ghost btn-sm" onClick={() => abrirManual(it)}>Preencher à mão</button>
+                    )}
                   </div>
                 )}
 
-                {it.dados && (
+                {it.manual && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 8, marginTop: 8 }}>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">Origem</span>
+                      <select value={it.manual.origem} onChange={(e) => mudarManual(it, { origem: e.target.value })}>
+                        <option value="PGFN">PGFN (SISPAR)</option>
+                        <option value="PARCMEI">PARCMEI</option>
+                      </select>
+                    </label>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">Nº do parcelamento</span>
+                      <input value={it.manual.conta} onChange={(e) => mudarManual(it, { conta: e.target.value })} placeholder="018049498" />
+                    </label>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">CPF/CNPJ do devedor</span>
+                      <input value={it.manual.documento} onChange={(e) => mudarManual(it, { documento: e.target.value })} />
+                    </label>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">Parcela desta guia</span>
+                      <input type="number" min="1" value={it.manual.parcela} onChange={(e) => mudarManual(it, { parcela: e.target.value })} />
+                    </label>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">Total de parcelas</span>
+                      <input type="number" min="1" value={it.manual.totalParcelas} onChange={(e) => mudarManual(it, { totalParcelas: e.target.value })} />
+                    </label>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">Valor (R$)</span>
+                      <input inputMode="decimal" value={it.manual.valor} onChange={(e) => mudarManual(it, { valor: e.target.value })} placeholder="0,00" />
+                    </label>
+                    <label className="form-field" style={{ marginBottom: 0 }}><span className="form-label">Vencimento</span>
+                      <input type="date" value={it.manual.vencimento} onChange={(e) => mudarManual(it, { vencimento: e.target.value })} />
+                    </label>
+                  </div>
+                )}
+
+                {(it.dados || it.manual) && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1.4fr) 2fr', gap: 10, marginTop: 8, alignItems: 'center' }}>
+                    {!it.dados ? (
+                      <div style={{ fontSize: 11.5, color: 'var(--danger)', lineHeight: 1.6 }}>
+                        Falta: {(it.faltando || []).join(', ')}
+                      </div>
+                    ) : (
                     <div style={{ fontSize: 11.5, color: 'var(--text2)', lineHeight: 1.6 }}>
-                      <div><b>{it.dados.nome}</b> · {fmtDoc(it.dados.documento)}</div>
+                      <div><b>{it.dados.nome || 'Devedor'}</b> · {fmtDoc(it.dados.documento)}</div>
                       <div>
                         Conta {it.dados.conta}
                         {it.dados.parcela ? ` · parcela ${it.dados.parcela}/${it.dados.totalParcelas}` : it.dados.competencia ? ` · competência ${it.dados.competencia}` : ''}
                       </div>
                       <div>{fmtMoeda(it.dados.valor)} · vence {fmtData(it.dados.vencimento)}</div>
+                      {it.manual && (
+                        <div style={{ color: 'var(--text3)' }}>
+                          Dados digitados. Cria as obrigações mensais até a parcela {it.dados.totalParcelas}
+                          {it.dados.origem === 'PGFN' ? '; as próximas guias o robô busca no Regularize.' : '.'}
+                        </div>
+                      )}
                     </div>
+                    )}
                     <div>
                       {!it.avulso && (
-                        <EmpresaCombobox empresas={clientes} value={it.clienteId || ''} onChange={(id) => atualizarItem(it.chave, { clienteId: id, como: 'manual' })} />
+                        <EmpresaCombobox empresas={clientes} value={it.clienteId || ''} onChange={(id) => escolherEmpresa(it, id)} />
                       )}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 3 }}>
                         {!it.avulso && (
@@ -362,7 +429,7 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
                       </div>
                       {it.avulso && (
                         <div style={{ fontSize: 10.5, color: 'var(--text3)', marginTop: 3 }}>
-                          Fica no nome de <b>{it.dados.nome}</b>. O robô busca a guia e manda no WhatsApp; não aparece em obrigações nem no painel de cliente. Dá pra ligar a uma empresa depois.
+                          Fica no nome de <b>{it.dados?.nome || 'devedor'}</b>. O robô busca a guia e manda no WhatsApp; não aparece em obrigações nem no painel de cliente. Dá pra ligar a uma empresa depois.
                         </div>
                       )}
                     </div>

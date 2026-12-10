@@ -44,6 +44,9 @@ export async function textoDoPdf(bytes) {
 export async function lerGuiaParcelamento(arquivo) {
   const bytes = arquivo instanceof Uint8Array ? arquivo : new Uint8Array(await arquivo.arrayBuffer());
   const texto = await textoDoPdf(bytes);
+  if (texto.replace(/\s/g, '').length < 30) {
+    throw new Error('O PDF é só imagem (sem texto para ler) — preencha os dados da guia à mão.');
+  }
   const dados = interpretarTextoGuia(texto);
   if (!dados) throw new Error('Não parece guia de parcelamento (PARCMEI ou PGFN-SISPAR).');
   if (!dados.documentoDigitos || !dados.conta) throw new Error('Não achei CPF/CNPJ ou número do parcelamento na guia.');
