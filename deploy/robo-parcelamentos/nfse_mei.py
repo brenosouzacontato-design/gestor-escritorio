@@ -321,6 +321,33 @@ def abrir_dps(t: Tela) -> None:
         raise ErroPortal("Não achei o formulário de emissão (DPS) no portal.")
 
 
+def tipo_emitente(t: Tela) -> None:
+    """Pergunta nova do portal (12/2026): "Você irá emitir esta NFS-e como?" → Prestador/Fornecedor.
+    Sem resposta, o resto do passo Pessoas (emitente, compra governamental, tomador)
+    fica desabilitado. Rádio name=TipoEmitente: 1 Prestador, 2 Tomador, 3 Intermediário."""
+    page = t.page
+    marcado = t.pergunta(r"emitir esta nfs-e como", r"^prestador")
+    if not marcado:
+        marcado = page.evaluate("""() => {
+            const r = document.querySelector('input[type=radio][name=TipoEmitente][value="1"]')
+            if (!r) return null
+            if (!r.checked) r.click()
+            return 'TipoEmitente=1'
+        }""")
+    if not marcado:
+        log.info("Pergunta 'emitir esta NFS-e como?' não apareceu; segue.")
+        return
+    # o portal libera o resto do formulário e carrega o emitente
+    try:
+        page.wait_for_function(
+            "() => { const r = document.querySelector('input[type=radio][name=EhCompraGovernamental]');"
+            " return !r || !r.disabled }", timeout=ESPERA)
+    except Exception:  # noqa: BLE001
+        t.print("tipo-emitente-bloqueado", html=True)
+        raise ErroPortal("Respondi 'emitir como Prestador', mas o formulário continuou bloqueado.")
+    page.wait_for_timeout(1000)
+
+
 def passo_pessoas(t: Tela, n: dict) -> None:
     page = t.page
     # Desde a NT 009 o formulário fica bloqueado até responder se vai preencher IBS/CBS.
@@ -337,6 +364,7 @@ def passo_pessoas(t: Tela, n: dict) -> None:
         raise ErroPortal("O campo Data de Competência continuou bloqueado (pergunta nova no portal?).")
     t.preencher(data, data_br(n["competencia"]))
     page.wait_for_timeout(1500)  # o portal recarrega partes da tela depois da data
+    tipo_emitente(t)
     t.pergunta(r"compra governamental", r"^n.o$")
     doc = digitos(n.get("tomador_doc"))
     if doc:
