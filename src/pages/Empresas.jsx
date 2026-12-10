@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { XIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, BarChart3Icon, Share2Icon, EyeIcon, FileIcon, DownloadIcon, FileTextIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon, CalculatorIcon } from 'lucide-react'
+import { XIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, BarChart3Icon, Share2Icon, EyeIcon, FileIcon, DownloadIcon, FileTextIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon, CalculatorIcon, ListChecksIcon, ArrowLeftIcon } from 'lucide-react'
 import { useStore } from '../store'
 import { DeptChip, PriDot, fmtDate, isOverdue, useToast } from '../components/shared'
 import { supabase } from '../lib/supabase'
@@ -20,6 +20,7 @@ import ModalLembrete from '../components/ModalLembrete'
 import SugestoesObrigacoes, { regimeSigla } from './assessor/SugestoesObrigacoes'
 import { listarLembretesPorItens } from './andamento/lembretesApi'
 import AndamentoFechamento from './fechamento/AndamentoFechamento'
+import ObrigacoesPorObrigacao from './fechamento/ObrigacoesPorObrigacao'
 import GuiasEmailOneflow from './fechamento/GuiasEmailOneflow'
 import { ModalRecalcularGuia, podeRecalcular } from './integra/RecalculoGuia'
 
@@ -168,6 +169,9 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
   })()
   const [busca,       setBusca]       = useState('')
   const [carteira,    setCarteira]    = useState('todas')
+  // "Por obrigação": a mesma obrigação em todas as empresas, para conferir
+  // em quais caiu e excluir (e tirar da geração) as erradas.
+  const [verPorObrigacao, setVerPorObrigacao] = useState(false)
   // Sinalização manual "entreguei o mês desse cliente" (kanban da visão
   // Cards) — independente do % de obrigações concluídas, ver
   // supabase-schema-cliente-entrega-competencia.sql. Guarda só quem está
@@ -604,6 +608,11 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
             style={{ display:'flex', alignItems:'center', gap:5, background:'var(--accent-dim)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--accent)', cursor:'pointer', fontWeight:600 }}>
             <SparklesIcon size={12} /> Sugestões do Assessor
           </button>
+          <button onClick={() => setVerPorObrigacao(v => !v)}
+            title="Ver por obrigação em quais empresas ela está e excluir as atribuídas por engano"
+            style={{ display:'flex', alignItems:'center', gap:5, background: verPorObrigacao ? 'var(--accent)' : 'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color: verPorObrigacao ? '#fff' : 'var(--text2)', cursor:'pointer', fontWeight:500 }}>
+            {verPorObrigacao ? <><ArrowLeftIcon size={12} /> Voltar ao quadro</> : <><ListChecksIcon size={12} /> Por obrigação</>}
+          </button>
           <button onClick={() => setShowLoteObs(true)}
             title="Criar uma obrigação escolhida à mão pra várias empresas"
             style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:'pointer', fontWeight:500 }}>
@@ -648,8 +657,12 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
       {/* Área principal */}
       <div style={{ flex:1, overflow:'hidden', position:'relative', display:'flex' }}>
 
-        <AndamentoFechamento rows={rows} obrigacoes={obrigacoes} compSel={compSel} statusGeral={statusGeral}
-          onAbrir={(c) => (onAbrirAba ? onAbrirAba(c.id) : openDrawer(c, null))} onMudarStatusGeral={handleMudarStatusGeral} />
+        {verPorObrigacao ? (
+          <ObrigacoesPorObrigacao obrigacoes={obrigacoes} clientes={clientes} compSel={compSel} onExcluidas={fetchObrigacoes} />
+        ) : (
+          <AndamentoFechamento rows={rows} obrigacoes={obrigacoes} compSel={compSel} statusGeral={statusGeral}
+            onAbrir={(c) => (onAbrirAba ? onAbrirAba(c.id) : openDrawer(c, null))} onMudarStatusGeral={handleMudarStatusGeral} />
+        )}
 
         {/* Modal da empresa (era um drawer lateral — agora abre centralizado) */}
         {drawer && (
