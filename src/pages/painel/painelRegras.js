@@ -86,6 +86,32 @@ export function filtrarOutrasCompetencias({ impostos, outrasObrigacoes, tarefasA
   };
 }
 
+// Guias de uma obrigação com mais de um arquivo no painel: as que são guia
+// (não as marcadas só 'visivel' — declaração, recibo), uma por linha, da que
+// vence primeiro para a última. null quando há só uma guia (linha simples).
+export function guiasDetalhadas(anexo) {
+  const guias = (anexo?.arquivos || []).filter((a) => a.painel_exibicao !== 'visivel');
+  if (guias.length < 2) return null;
+  return guias
+    .map((a) => {
+      const vencimento = a.vencimento_guia || null;
+      return {
+        id: a.id,
+        nome: a.nome_arquivo || 'Guia',
+        parcela: a.parcela_numero ?? null,
+        vencimento,
+        dias: diasParaVencer(vencimento),
+        valor: a.valor_guia != null ? Number(a.valor_guia) : null,
+        paga: !!a.pago_em,
+        pagoEm: a.pago_em || null,
+        baixaManual: !!a.pago_em && (!!a.baixa_manual || !a.comprovante_path),
+        baixaJustificativa: a.pago_em ? (a.baixa_justificativa || null) : null,
+        anexo: a,
+      };
+    })
+    .sort((x, y) => (x.vencimento || '9999-99-99').localeCompare(y.vencimento || '9999-99-99'));
+}
+
 // Impostos da competência: com guia anexada, ou "aguardando guia" se ainda não concluídos. Exceção: o DAS de um mês
 // com faturamento zerado na Declaração do Simples não tem guia (não há o
 // que pagar) — entra como "Sem movimento" pro cliente saber que está ok.
@@ -111,7 +137,7 @@ export function montarGuias({ impostos, anexos, gerenciais, gerenciaisPorComp = 
       // vencimento impresso na guia é o que vale pro pagamento — o da
       // obrigação às vezes está cadastrado errado (ex: FGTS Digital)
       const vencimento = anexo?.vencimento_guia || o.vencimento || null;
-      return {
+      const guia = {
         id: o.id,
         titulo: o.titulo || o.tipo,
         competencia: o.competencia || competencia,
@@ -132,6 +158,30 @@ export function montarGuias({ impostos, anexos, gerenciais, gerenciaisPorComp = 
           : valorGuia ?? (das && ger?.valor_das != null ? Number(ger.valor_das) : null),
         anexo,
       };
+      // Mais de uma guia na mesma obrigação (parcelas do parcelamento, guia
+      // recalculada…): cada uma vira uma linha com o próprio valor,
+      // vencimento, código de barras e PIX; a obrigação fica de cabeçalho com
+      // o total — antes só aparecia o valor de uma delas.
+      const detalhe = guiasDetalhadas(anexo);
+      if (detalhe) {
+        const abertas = detalhe.filter((d) => !d.paga);
+        const venc = (abertas.length ? abertas : detalhe).map((d) => d.vencimento).filter(Boolean).sort()[0] || o.vencimento || null;
+        Object.assign(guia, {
+          guiasDetalhe: detalhe,
+          // nos cartões e totais do painel entra só o que falta pagar; com
+          // todas pagas, o total pago
+          valorTotal: detalhe.some((d) => d.valor != null) ? detalhe.reduce((t, d) => t + (d.valor || 0), 0) : null,
+          valor: (abertas.length ? abertas : detalhe).some((d) => d.valor != null)
+            ? (abertas.length ? abertas : detalhe).reduce((t, d) => t + (d.valor || 0), 0) : null,
+          vencimento: venc,
+          dias: diasParaVencer(venc),
+          paga: abertas.length === 0,
+          pagoEm: abertas.length === 0 ? detalhe.map((d) => d.pagoEm).filter(Boolean).sort().pop() || null : null,
+          baixaManual: abertas.length === 0 && detalhe.some((d) => d.baixaManual),
+          baixaJustificativa: null,
+        });
+      }
+      return guia;
     });
   if (semMovimento && !impostos.some((o) => ehDas(o) && (!o.competencia || o.competencia === competencia))) {
     guias.push({ id: 'das-sem-movimento', titulo: 'DAS — Simples Nacional', competencia, area: 'Fiscal',
