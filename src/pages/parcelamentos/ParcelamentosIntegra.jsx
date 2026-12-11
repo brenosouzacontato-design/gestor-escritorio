@@ -17,7 +17,7 @@ import { pedidoDoIntegra, tarefasPorParcelamento, chaveIntegra } from '../../lib
 const fmtMoeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
 const td = { padding: '6px 8px', borderTop: '1px solid var(--border)', fontSize: 12, verticalAlign: 'middle' }
 
-export default function ParcelamentosIntegra({ clienteId }) {
+export default function ParcelamentosIntegra({ clienteId, onGuiaSalva }) {
   const { show } = useToast()
   const [resultado, setResultado] = useState(null) // [{ sistema, nome, parcelas, erro }]
   const [progresso, setProgresso] = useState(null) // 'n/total'
@@ -73,11 +73,20 @@ export default function ParcelamentosIntegra({ clienteId }) {
       const r = await chamarIntegra('parcela', { cliente_id: clienteId, sistema, parcela: p.parcela, valor: p.valor })
       const emitida = { url: r.url }
       // a guia vai para os Documentos da empresa (fica no gestor e pode ir para o painel)
-      try { emitida.documentoId = (await chamarIntegra('enviar_documentos', { id: r.guia.id })).documento_id }
+      // e cadastra o parcelamento no gestor, cria a tarefa e liga a guia à obrigação do fechamento
+      let lig = null
+      try { lig = await chamarIntegra('enviar_documentos', { id: r.guia.id }); emitida.documentoId = lig.documento_id }
       catch (e) { emitida.erroDoc = e.message }
       setEmitidas((x) => ({ ...x, [chave]: emitida }))
       window.open(r.url, '_blank', 'noopener')
-      show?.(emitida.documentoId ? 'Guia emitida e salva nos Documentos da empresa.' : `Guia emitida (não foi para Documentos: ${emitida.erroDoc}).`)
+      if (!emitida.documentoId) show?.(`Guia emitida (não foi para Documentos: ${emitida.erroDoc}).`)
+      else {
+        const partes = ['Guia emitida e salva nos Documentos da empresa']
+        if (lig.obrigacao_id) partes.push('anexada à obrigação de parcelamento')
+        if (lig.tarefa_criada) partes.push('parcelamento cadastrado com tarefa de acompanhamento')
+        show?.(partes.join('; ') + '.' + (lig.avisos?.length ? ` Atenção: ${lig.avisos.join('; ')}.` : ''))
+        onGuiaSalva?.()
+      }
     } catch (e) {
       show?.('Erro ao emitir: ' + e.message)
     }

@@ -296,7 +296,7 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
       <CodigosAcessoSimples clientes={clientes} clienteFixo={clienteFixo} parcelamentos={parcelamentos} />
 
       {/* empresa aberta: parcelamentos do Simples/MEI direto do Integra Contador */}
-      {clienteFixo && <ParcelamentosIntegra clienteId={clienteFixo} />}
+      {clienteFixo && <ParcelamentosIntegra clienteId={clienteFixo} onGuiaSalva={() => carregar({ silencioso: true })} />}
 
       {/* parcelamentos ativos → Claude cadastra no OneFlow (para antes de salvar) */}
       {!carregando && <ParcelamentosOneflow parcelamentos={daEmpresa} clienteFixo={clienteFixo} />}

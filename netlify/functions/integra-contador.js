@@ -17,7 +17,8 @@
 //   POST { acao: 'parcela', cliente_id, sistema, parcela }    → { guia, url }
 //   POST { acao: 'historico', cliente_id? }                   → { guias, consumo_mes }
 //   POST { acao: 'arquivo', id }                              → { url }   (link assinado, 10 min)
-//   POST { acao: 'enviar_documentos', id }                    → { documento_id }  (vai para Documentos do cliente)
+//   POST { acao: 'enviar_documentos', id }                    → { documento_id, parcelamento_id?, obrigacao_id?, tarefa_criada?, avisos? }
+//        (vai para Documentos do cliente; parcela: cadastra o parcelamento e liga à obrigação, lib/serpro/parcelaGestor.js)
 //   POST { acao: 'recalcular_das', cliente_id, competencia, data_consolidacao, obrigacao_id?, enviar_whatsapp, whatsapp? }
 //        → { guia, url, recalculo, whatsapp }  (recálculo a partir da obrigação PGDAS; ver lib/serpro/recalculo.js)
 //   POST { acao: 'recalculos', de?, ate? }                    → { empresas, recalculos }  (relatório para cobrar)
@@ -116,7 +117,12 @@ async function executar(p, event, sb) {
     }
 
     case 'enviar_documentos':
-      return { documento_id: await em.enviarParaDocumentos(sb, p.id) }
+      {
+        // parcela do Simples/MEI: também cadastra o parcelamento, cria a tarefa e liga à obrigação
+        const r = await em.enviarParaDocumentosDetalhado(sb, p.id)
+        return { documento_id: r.documentoId, parcelamento_id: r.parcelamentoId || null, obrigacao_id: r.obrigacaoId || null,
+          tarefa_criada: !!r.tarefaCriada, avisos: r.avisos || [] }
+      }
 
     case 'recalcular_das': {
       const { guia, url, recalculo, whatsapp } = await recalcularDas(sb, p, await quem(event))
