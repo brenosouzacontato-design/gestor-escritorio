@@ -72,3 +72,20 @@ export const recusarTarefa = (id) => chamar('cancelar', { id })
 export const listarAgendasClaude = () => chamar('agenda_listar').then((r) => r.agendas)
 export const salvarAgendaClaude = (agenda) => chamar('agenda_salvar', agenda).then((r) => r.agenda)
 export const excluirAgendaClaude = (id) => chamar('agenda_excluir', { id })
+
+// ── Cadastro de parcelamentos no OneFlow (src/lib/parcelamentosOneflow.js) ─
+export const listarTarefasParcelamentos = (clienteId = undefined) =>
+  chamar('listar_claude', { filtro: 'todas', parcelamentos: true, cliente_id: clienteId }).then((r) => r.tarefas)
+
+// pedidos: [{ clienteId, titulo, instrucao }] → uma tarefa do Claude cada (cada uma para na aprovação)
+export async function mandarCadastrarParcelamentos(pedidos) {
+  let criadas = 0
+  const falhas = []
+  for (const p of pedidos) {
+    try {
+      const r = await criarTarefaLivre({ clienteIds: [p.clienteId], titulo: p.titulo, instrucao: p.instrucao })
+      criadas += r.criadas || 0
+    } catch (e) { falhas.push(`${p.titulo}: ${e.message}`) }
+  }
+  return { criadas, falhas }
+}

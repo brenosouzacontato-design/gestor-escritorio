@@ -19,7 +19,8 @@
 // Tarefas do Claude em texto livre (tela "Tarefas do Claude"; supabase-schema-tarefas-claude-livre.sql):
 //   POST { acao: 'criar', tipo: 'livre', executor: 'claude', cliente_ids, instrucao, titulo?,
 //          competencia?, agendada_para?, obrigacao_id?, dar_baixa? }
-//   POST { acao: 'listar_claude', filtro?: 'abertas'|'todas', cliente_id? }  → { tarefas: [...] }  (com clientes(nome))
+//   POST { acao: 'listar_claude', filtro?: 'abertas'|'todas', cliente_id?, parcelamentos? }  → { tarefas: [...] }  (com clientes(nome))
+//        parcelamentos: true = só as tarefas de "cadastrar parcelamento no OneFlow" (marca [parcelamento:…] na instrução)
 //   POST { acao: 'cancelar', id }  também recusa uma tarefa 'aguardando_aprovacao'
 //   POST { acao: 'agenda_listar' }                              → { agendas: [...] }
 //   POST { acao: 'agenda_salvar', id?, titulo, instrucao, cliente_ids, dia_mes, hora, competencia_ref, ativo? }
@@ -174,7 +175,8 @@ async function executar(p, event, sb) {
 
     case 'listar_claude': {
       let q = sb.from('tarefas_robo').select('*,clientes(id,nome,cnpj),obrigacoes(id,titulo,competencia,status)')
-        .eq('executor', 'claude').order('criado_em', { ascending: false }).limit(300)
+        .eq('executor', 'claude').order('criado_em', { ascending: false }).limit(p.parcelamentos ? 2000 : 300)
+      if (p.parcelamentos) q = q.ilike('instrucao', '%[parcelamento:%')
       if (p.filtro !== 'todas') q = q.in('status', FILTROS_CLAUDE.abertas)
       if (p.cliente_id) q = q.eq('cliente_id', uuid(p.cliente_id, 'cliente_id'))
       return { tarefas: await ok(q) }

@@ -119,3 +119,17 @@ nela ao final. SQL: `supabase-schema-tarefas-claude-livre.sql` (depois do
 
 Quando um tipo estiver estável, dá para gravar o caminho como roteiro do robô do
 servidor (`oneflow-gravar`) e trocar o executor: fica mais rápido e não depende do PC.
+
+## Cadastrar parcelamentos no OneFlow
+
+Tela **Parcelamentos** (geral ou na aba da empresa), bloco **Parcelamentos no OneFlow**:
+**Cadastrar ativos no OneFlow** cria uma tarefa livre do Claude para cada parcelamento
+ativo do gestor que ainda não foi mandado. Na busca do Integra (aba da empresa), cada
+parcelamento do Simples/MEI achado tem o botão **Cadastrar no OneFlow**.
+
+O Claude procura o parcelamento no OneFlow; se já existir, termina sem gravar. Se não,
+preenche só com os dados do gestor e para antes de salvar (**Esperando sua aprovação**
+em Tarefas do Claude). A instrução leva a marca `[parcelamento:<id>]` (ou
+`[parcelamento:integra:<cliente>:<sistema>]`), que é como o gestor sabe o que já foi
+mandado; tarefa com erro ou recusada libera o parcelamento para mandar de novo.
+Texto da instrução: `src/lib/parcelamentosOneflow.js`. Nada de SQL novo.
