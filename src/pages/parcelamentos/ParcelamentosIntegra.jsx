@@ -8,9 +8,11 @@
 // Cada sistema consultado é uma requisição cobrada pelo SERPRO — por isso só
 // no clique.
 import { useState } from 'react'
-import { CloudDownloadIcon, FileDownIcon, CheckCircleIcon, Loader2Icon, CalculatorIcon } from 'lucide-react'
+import { CloudDownloadIcon, FileDownIcon, CheckCircleIcon, Loader2Icon, CalculatorIcon, BotIcon } from 'lucide-react'
 import { useToast } from '../../components/shared'
 import { chamarIntegra } from '../integra/integraApi'
+import { listarTarefasParcelamentos, mandarCadastrarParcelamentos, rotuloStatus } from '../../lib/tarefasRobo'
+import { pedidoDoIntegra, tarefasPorParcelamento, chaveIntegra } from '../../lib/parcelamentosOneflow'
 
 const fmtMoeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
 const td = { padding: '6px 8px', borderTop: '1px solid var(--border)', fontSize: 12, verticalAlign: 'middle' }
@@ -21,6 +23,23 @@ export default function ParcelamentosIntegra({ clienteId }) {
   const [progresso, setProgresso] = useState(null) // 'n/total'
   const [emitindo, setEmitindo] = useState(null) // `${sistema}|${parcela}`
   const [emitidas, setEmitidas] = useState({}) // chave → { url, documentoId, erroDoc }
+  const [noOneflow, setNoOneflow] = useState({}) // chave do parcelamento → tarefa do Claude
+  const [mandando, setMandando] = useState(null)
+
+  const carregarOneflow = () => listarTarefasParcelamentos(clienteId)
+    .then((t) => setNoOneflow(tarefasPorParcelamento(t))).catch(() => {})
+
+  // o Claude do PC cadastra no OneFlow e para antes de salvar (aprovação em Tarefas do Claude)
+  const mandarOneflow = async (r) => {
+    if (!window.confirm(`Mandar o Claude (PC do escritório) cadastrar o ${r.sistema} desta empresa no OneFlow?\n\nEle confere se já existe e para antes de salvar, esperando sua aprovação em Tarefas do Claude.`)) return
+    setMandando(r.sistema)
+    try {
+      const x = await mandarCadastrarParcelamentos([{ clienteId, ...pedidoDoIntegra(clienteId, r) }])
+      show?.(x.falhas.length ? `Erro: ${x.falhas[0]}` : 'Na fila do Claude. A aprovação aparece em Tarefas do Claude.')
+    } catch (e) { show?.('Erro: ' + e.message) }
+    await carregarOneflow()
+    setMandando(null)
+  }
 
   const buscar = async () => {
     if (!window.confirm('Consultar no Integra Contador (SERPRO) os parcelamentos do Simples/MEI desta empresa?\n\nCada tipo de parcelamento consultado é uma requisição cobrada pelo SERPRO.')) return
@@ -40,6 +59,7 @@ export default function ParcelamentosIntegra({ clienteId }) {
         }
       }
       setResultado(lista)
+      carregarOneflow()
     } catch (e) {
       show?.('Erro no Integra Contador: ' + e.message)
     }
@@ -93,6 +113,19 @@ export default function ParcelamentosIntegra({ clienteId }) {
         <div key={r.sistema} style={{ marginTop: 12 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text1)' }}>
             {r.sistema} <span style={{ fontWeight: 400, color: 'var(--text3)' }}>· {r.nome} · {r.parcelas.length} parcela{r.parcelas.length !== 1 ? 's' : ''} para emitir</span>
+            {(() => {
+              const t = noOneflow[chaveIntegra(clienteId, r.sistema)]
+              return t ? (
+                <span style={{ float: 'right', fontSize: 11.5, fontWeight: 600, color: t.status === 'ok' ? 'var(--ok)' : 'var(--text2)' }} title={t.robo_mensagem || ''}>
+                  OneFlow: {t.status === 'ok' ? 'cadastrado' : rotuloStatus(t)}
+                </span>
+              ) : (
+                <button className="btn btn-sm" style={{ float: 'right' }} onClick={() => mandarOneflow(r)} disabled={!!mandando}
+                  title="O Claude do PC cadastra este parcelamento no OneFlow e para antes de salvar">
+                  <BotIcon size={12} /> {mandando === r.sistema ? 'Mandando…' : 'Cadastrar no OneFlow'}
+                </button>
+              )
+            })()}
           </div>
           <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 4 }}>
             <thead>

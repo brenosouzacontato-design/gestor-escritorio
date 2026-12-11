@@ -13,6 +13,7 @@ import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import CodigosAcessoSimples from './CodigosAcessoSimples'
 import ParcelamentosIntegra from './ParcelamentosIntegra'
+import ParcelamentosOneflow from './ParcelamentosOneflow'
 import {
   ORIGENS, listarParcelamentos, prepararImportacao, salvarGuia, urlDaGuia, atualizarParcelamento, vincularEmpresa,
   solicitarBusca, cancelarBusca, buscaEmAndamento, enviarGuia, sugestaoManual, dadosGuiaManual,
@@ -296,6 +297,9 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
 
       {/* empresa aberta: parcelamentos do Simples/MEI direto do Integra Contador */}
       {clienteFixo && <ParcelamentosIntegra clienteId={clienteFixo} />}
+
+      {/* parcelamentos ativos → Claude cadastra no OneFlow (para antes de salvar) */}
+      {!carregando && <ParcelamentosOneflow parcelamentos={daEmpresa} clienteFixo={clienteFixo} />}
 
       {/* Upload */}
       <div
