@@ -13,7 +13,7 @@ import { BotaoAnexos, AnexosItemModal } from '../../components/AnexosItem'
 import ModalLembrete from '../../components/ModalLembrete'
 import { ModalAtribuir } from '../andamento/modaisObrigacao'
 import { listarLembretesPorItens } from '../andamento/lembretesApi'
-import { listarDocumentosPorCliente, anexarDocumentoAoItem, abrirLinkAssinado, substituirAnexoDoItem } from '../documentos/documentosApi'
+import { listarDocumentosPorCliente, anexarDocumentoAoItem, abrirLinkAssinado, substituirAnexoDoItem, definirExibicaoPainel, proximaExibicaoPainel } from '../documentos/documentosApi'
 import { extrairValorGuia } from '../painel/painelApi'
 
 const feita = (o) => o.status === 'concluido' || o.status === 'nao_aplica'
@@ -123,6 +123,12 @@ export function useAcoesEmpresa(cliente, obrigacaoIds, tarefaIds) {
             await substituirAnexoDoItem({ clienteId, anexo, arquivo })
             await recarregarAnexos()
             show?.('Anexo substituído')
+          }}
+          onAlternarPainel={async (doc) => {
+            const novo = proximaExibicaoPainel(doc)
+            await definirExibicaoPainel(doc.id, novo)
+            setAnexos((lista) => lista.map((d) => (d.id === doc.id ? { ...d, painel_exibicao: novo } : d)))
+            show?.(novo === 'oculto' ? 'Documento tirado do painel do cliente (continua aqui no gestor).' : 'Documento vai aparecer no painel do cliente.')
           }}
           onAbrir={(doc) => abrirLinkAssinado(doc.storage_path).catch((e) => show?.('Erro: ' + e.message))}
           onClose={() => setAnexoAlvo(null)}

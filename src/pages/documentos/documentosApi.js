@@ -529,6 +529,13 @@ export async function criarTarefaDeDocumento(documentoId, { clienteId, candidato
 // Documento de obrigação no painel do cliente ou só no gestor
 // (supabase-schema-painel-exibicao.sql). Guia vai sozinha; os outros
 // (declaração, recibo, folha...) o escritório escolhe: 'visivel' | 'oculto'.
+// Próximo estado do olho (mostrar/tirar do painel) de um anexo de obrigação:
+// ao voltar para o painel, guia/DARF volta como 'guia', o resto como 'visivel'.
+export function proximaExibicaoPainel(doc) {
+  if (doc.painel_exibicao !== 'oculto') return 'oculto';
+  return /guia|darf/i.test(doc.nome_arquivo || '') ? 'guia' : 'visivel';
+}
+
 export async function definirExibicaoPainel(documentoId, exibicao) {
   const { error } = await supabase.from('documentos').update({ painel_exibicao: exibicao }).eq('id', documentoId);
   if (error) {
