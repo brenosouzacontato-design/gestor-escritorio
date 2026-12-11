@@ -14,24 +14,37 @@
 const https = require('https')
 const zlib = require('zlib')
 
+const { V101, V102, versaoLeiaute } = require('./leiaute')
+
+// Endereço por ambiente e versão do leiaute. Em produção cada endereço só aceita a sua versão.
+const RESTRITA = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional'
 const URLS = {
-  homologacao: 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional',
-  producao: 'https://sefin.nfse.gov.br/SefinNacional',
+  homologacao: { [V101]: RESTRITA, [V102]: RESTRITA },
+  producao: { [V101]: 'https://sefin.nfse.gov.br/SefinNacional', [V102]: 'https://sefin.nfse.gov.br/v2' },
 }
+
+// Versão declarada na DPS assinada (<DPS versao="...">)
+const versaoDaDps = (xml) => ((/<DPS\b[^>]*\bversao="([^"]+)"/.exec(String(xml)) || [])[1] === V102 ? V102 : V101)
 
 class ErroRede extends Error {} // timeout ou falha de conexão: não dá para saber se a Sefin recebeu
 
 const comprimir = (xml) => zlib.gzipSync(Buffer.isBuffer(xml) ? xml : Buffer.from(xml, 'utf8')).toString('base64')
 const descomprimir = (b64) => zlib.gunzipSync(Buffer.from(b64, 'base64'))
 
-// tls: { key, cert } em PEM (de certificado.lerPfx). `transporte` só nos testes.
+// tls: { key, cert } em PEM (de certificado.lerPfx). `transporte` só nos testes: (método, caminho, corpo, base).
+//
+// O envio vai para o endereço da versão que está NO XML assinado, não para o da configuração: uma nota
+// assinada na 1.01 e reenviada depois de ligar a 1.02 continua saindo pelo endereço da 1.01.
+// Com a 1.02 ligada em produção, as consultas olham os dois endereços (a DPS pode ter saído pelo outro):
+// "não existe" só vale quando os dois responderem; sem resposta de um deles, a consulta falha como rede.
 function criarCliente({ tls, ambiente, timeoutMs = 20000, transporte = null }) {
   if (!URLS[ambiente]) throw new Error(`Ambiente desconhecido: ${ambiente}`)
-  const base = URLS[ambiente]
+  const versao = versaoLeiaute(ambiente)
+  const bases = [...new Set(versao === V102 ? [URLS[ambiente][V102], URLS[ambiente][V101]] : [URLS[ambiente][V101]])]
   const agent = transporte ? null : new https.Agent({ key: tls.key, cert: tls.cert, keepAlive: true })
 
-  function chamar(metodo, caminho, corpo) {
-    if (transporte) return transporte(metodo, caminho, corpo)
+  function chamar(base, metodo, caminho, corpo) {
+    if (transporte) return transporte(metodo, caminho, corpo, base)
     return new Promise((resolve, reject) => {
       const dados = corpo ? Buffer.from(JSON.stringify(corpo), 'utf8') : null
       const req = https.request(`${base}${caminho}`, {
@@ -59,14 +72,26 @@ function criarCliente({ tls, ambiente, timeoutMs = 20000, transporte = null }) {
     })
   }
 
+  // Primeira resposta positiva entre os endereços; nenhuma: a primeira que não seja um simples 404
+  async function consultar(caminho) {
+    const respostas = []
+    for (const base of bases) {
+      const r = await chamar(base, 'GET', caminho)
+      if (ok(r)) return r
+      respostas.push(r)
+    }
+    return respostas.find((r) => r.status !== 404) || respostas[0]
+  }
+
   return {
     ambiente,
-    emitir: (xmlAssinado) => chamar('POST', '/nfse', { dpsXmlGZipB64: comprimir(xmlAssinado) }),
-    consultarDps: (id) => chamar('GET', `/dps/${id}`),
-    consultarNfse: (chave) => chamar('GET', `/nfse/${chave}`),
+    versao,
+    emitir: (xmlAssinado) => chamar(URLS[ambiente][versaoDaDps(xmlAssinado)], 'POST', '/nfse', { dpsXmlGZipB64: comprimir(xmlAssinado) }),
+    consultarDps: (id) => consultar(`/dps/${id}`),
+    consultarNfse: (chave) => consultar(`/nfse/${chave}`),
   }
 }
 
 const ok = (r) => r.status >= 200 && r.status < 300
 
-module.exports = { URLS, ErroRede, criarCliente, comprimir, descomprimir, ok }
+module.exports = { URLS, versaoDaDps, ErroRede, criarCliente, comprimir, descomprimir, ok }

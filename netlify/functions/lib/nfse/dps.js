@@ -7,22 +7,10 @@
 //
 // Porte fiel de app/dps.py do emissor local; os testes golden garantem os mesmos bytes.
 //
-// Leiaute NT SE/CGNFS-e nº 009 v1.01 (Anexo VI v1.04.01): campos novos inseridos por
-// aplicarLeiauteNt009 nas posições do Anexo VI. A Sefin liga a NT em fases, então cada grupo de
-// campos tem a sua data por ambiente (NT009_DATAS). O que se observou na produção restrita:
-//   - finNFSe: exigido depois de 15/10/2026 (DPS sem ele autorizada às 13:15 desse dia; E1235 em 20/10);
-//   - regApIBSCBSSN: ainda recusado pelo esquema em 20/10/2026 (E1235 "invalid child element");
-//   - indDest/dest: fase de 30/10/2026 segundo o cronograma divulgado;
-//   - grupo IBSCBS: em 20/10/2026 a Sefin passou a rejeitar sem ele (E0855: "obrigatório declarar
-//     informações de IBS/CBS quando a data de competência for igual ou posterior a 01/10/2026").
-// Produção: o previsto era 03/11/2026, mas nesse dia a Sefin de produção recusou a DPS com finNFSe
-// (E1235 "invalid child element 'finNFSe'"; esperava cMotivoEmisTI, chNFSeRej, cLocEmi), e em 30/10
-// tinha autorizado DPS sem nenhum campo da NT 009. Então a produção segue no leiaute antigo até a
-// Sefin abrir (PRODUCAO_A_CONFIRMAR); para ligar, NFSE_NT009_PRODUCAO_A_PARTIR=AAAA-MM-DD. Qualquer data muda sem mexer no código pela variável
-// NFSE_NT009_<GRUPO>_<AMBIENTE>=AAAA-MM-DD (ex.: NFSE_NT009_SIMPLES_HOMOLOGACAO=2026-11-03);
-// NFSE_NT009_PRODUCAO_A_PARTIR muda a data de produção de todos os grupos de uma vez.
+// A versão do leiaute (1.01 ou 1.02/NT 009) e os campos que mudam com ela ficam em leiaute.js.
 
 const { lerElemento, filho, novo, clonar } = require('./xml')
+const { versaoLeiaute, ajustarLeiaute, inserirAntes, remover, CODIGOS_ATIVIDADE_SN, FORMATOS_IBSCBS } = require('./leiaute')
 
 const NS = 'http://www.sped.fazenda.gov.br/nfse'
 const VER_APLIC = 'EmissorLote_1.0'
@@ -79,122 +67,14 @@ function definir(raiz, caminho, valor) {
   el.text = String(valor)
 }
 
-// ---------- NT 009 ----------
-
-const PRODUCAO_A_CONFIRMAR = '9999-12-31' // desligado até a Sefin de produção aceitar (ver acima)
-const NT009_DATAS = {
-  finNFSe: { homologacao: '2026-10-16', producao: PRODUCAO_A_CONFIRMAR },
-  indDest: { homologacao: '2026-10-30', producao: PRODUCAO_A_CONFIRMAR },
-  simples: { homologacao: '2026-11-03', producao: PRODUCAO_A_CONFIRMAR },
-  ibscbs: { homologacao: '2026-10-20', producao: PRODUCAO_A_CONFIRMAR },
-}
-
-// Grupos da NT 009 que valem nesse ambiente na data de emissão (AAAA-MM-DD de Brasília).
-function gruposNt009(ambiente, dataEmissao, env = process.env) {
-  if (!['homologacao', 'producao'].includes(ambiente)) throw new Error(`Ambiente desconhecido: ${ambiente}`)
-  const ativos = {}
-  for (const [grupo, datas] of Object.entries(NT009_DATAS)) {
-    const inicio = env[`NFSE_NT009_${grupo.toUpperCase()}_${ambiente.toUpperCase()}`]
-      || (ambiente === 'producao' && env.NFSE_NT009_PRODUCAO_A_PARTIR) || datas[ambiente]
-    ativos[grupo] = dataEmissao >= inicio
-  }
-  return ativos
-}
-
-const usaLeiauteNt009 = (ambiente, dataEmissao, env = process.env) =>
-  Object.values(gruposNt009(ambiente, dataEmissao, env)).some(Boolean)
-
-// Códigos de atividade do Simples Nacional aceitos no campo cAtvSN (NT 009, item 2.4)
-const CODIGOS_ATIVIDADE_SN = ['7', '8', '9', '10', '11', '12', '13', '14', '90']
-
-// Insere `elemento` em `pai` antes do primeiro filho cuja tag esteja em `antesDe` (ou no fim).
-function inserirAntes(pai, elemento, antesDe) {
-  const i = pai.children.findIndex((c) => antesDe.includes(c.tag))
-  if (i < 0) pai.children.push(elemento)
-  else pai.children.splice(i, 0, elemento)
-}
-
-const remover = (pai, tags) => { if (pai) pai.children = pai.children.filter((c) => !tags.includes(c.tag)) }
-
-// Ajusta a DPS (cópia do gabarito) para o leiaute da NT 009. Para NFS-e regular (finNFSe = 0) com o
-// destinatário igual ao tomador (indDest = 0); para optante do Simples ME/EPP ou pendente (opSimpNac
-// 3 ou 4), também regApIBSCBSSN e cAtvSN, que são obrigatórios (Anexo VI, RN 313 e 449) e vêm da
-// configuração da empresa (servicoPadrao).
-// grupos: quais partes aplicar ({ finNFSe, indDest, simples }, ver gruposNt009); padrão: todas.
-function aplicarLeiauteNt009(inf, servicoPadrao = {}, grupos = { finNFSe: true, indDest: true, simples: true }) {
-  // finNFSe/indDest/dest saem do grupo IBSCBS (posição antiga) e vão para a raiz de infDPS
-  const ibscbs = filho(inf, 'IBSCBS')
-  if (grupos.finNFSe) {
-    remover(ibscbs, ['finNFSe'])
-    remover(inf, ['finNFSe'])
-    inserirAntes(inf, novo('finNFSe', '0'), ['tpNFSeDebito', 'tpNFSeCredito', 'chNFSeRej', 'cLocEmi'])
-  }
-  if (grupos.indDest) {
-    remover(ibscbs, ['indDest', 'dest'])
-    remover(inf, ['indDest'])
-    inserirAntes(inf, novo('indDest', '0'), ['dest', 'interm', 'serv', 'valores', 'IBSCBS'])
-  }
-  if (grupos.ibscbs) aplicarIbsCbs(inf, servicoPadrao, grupos)
-  if (!grupos.simples) return
-
-  const regTrib = filho(inf, 'prest/regTrib')
-  const cServ = filho(inf, 'serv/cServ')
-  const opSimpNac = (filho(regTrib, 'opSimpNac') || {}).text
-  remover(regTrib, ['regApIBSCBSSN'])
-  remover(cServ, ['cAtvSN'])
-  if (opSimpNac !== '3' && opSimpNac !== '4') return
-
-  const regime = String(servicoPadrao.regApIBSCBSSN || '')
-  const atividade = String(servicoPadrao.cAtvSN || '')
-  if (!['1', '2', '3'].includes(regime)) {
-    throw new Error('Configure o regime de apuração do IBS/CBS no Simples Nacional (regApIBSCBSSN) da empresa')
-  }
-  if (!CODIGOS_ATIVIDADE_SN.includes(atividade)) {
-    throw new Error('Configure o código de atividade do Simples Nacional (cAtvSN) da empresa')
-  }
-  if (!regTrib || !cServ) throw new Error('Gabarito sem prest/regTrib ou serv/cServ')
-  inserirAntes(regTrib, novo('regApIBSCBSSN', regime), ['regEspTrib'])
-  inserirAntes(cServ, novo('cAtvSN', atividade), ['cIntContrib', 'xDescServ'])
-}
-
-// Grupo IBSCBS da DPS no leiaute da NT 009 (Anexo VI, itens 373-425): indicador da operação e
-// CST/cClassTrib, que vêm da configuração da empresa. Com o regime de IBS/CBS pelo Simples
-// (regApIBSCBSSN = 1) os valores de IBS e CBS não são informados (RN 136 e 173). O NBS do serviço
-// (cNBS, em serv/cServ) vai junto. O IBSCBS do gabarito, se houver, é substituído.
-// NFSE_GIBSCBS_VAZIO=1 inclui um <gIBSCBS/> vazio, se a Sefin passar a exigir o grupo.
-// Antes da fase do indDest (grupos.indDest falso), o esquema da Sefin ainda pede indDest DENTRO de
-// IBSCBS, logo depois de cIndOp (E1235 em 20/10/2026: "expected: tpOper, gRefNFSe, tpEnteGov, indDest").
-const FORMATOS_IBSCBS = { cIndOp: /^\d{6}$/, CST: /^\d{3}$/, cClassTrib: /^\d{6}$/, cNBS: /^\d{9}$/ }
-
-function aplicarIbsCbs(inf, servicoPadrao = {}, grupos = { indDest: true }, env = process.env) {
-  const v = (campo) => String(servicoPadrao[campo] || '').replace(/\D/g, '')
-  for (const campo of ['cIndOp', 'CST', 'cClassTrib']) {
-    if (!FORMATOS_IBSCBS[campo].test(v(campo))) {
-      throw new Error(`Configure ${campo} de IBS/CBS da empresa (obrigatório para competência a partir de 10/2026)`)
-    }
-  }
-  const cServ = filho(inf, 'serv/cServ')
-  if (cServ && FORMATOS_IBSCBS.cNBS.test(v('cNBS'))) {
-    remover(cServ, ['cNBS'])
-    inserirAntes(cServ, novo('cNBS', v('cNBS')), ['cAtvSN', 'cIntContrib', 'xDescServ'])
-  }
-  const trib = novo('trib')
-  trib.children = [novo('CST', v('CST')), novo('cClassTrib', v('cClassTrib'))]
-  if (env.NFSE_GIBSCBS_VAZIO === '1') trib.children.push(novo('gIBSCBS'))
-  const valores = novo('valores')
-  valores.children = [trib]
-  const ibscbs = novo('IBSCBS')
-  ibscbs.children = [novo('cIndOp', v('cIndOp')), ...(grupos.indDest ? [] : [novo('indDest', '0')]), valores]
-  remover(inf, ['IBSCBS'])
-  inserirAntes(inf, ibscbs, [])
-}
-
 // empresa: { cnpj, codigoMunicipio, regraCompetencia,
 //            servicoPadrao: { cTribNac, tribISSQN, tpRetISSQN, regApIBSCBSSN?, cAtvSN?,
 //                             cIndOp?, CST?, cClassTrib?, cNBS? } }
+// versao: leiaute da DPS; padrão, o que vale no ambiente (leiaute.versaoLeiaute)
 function montarDps({
   gabarito, empresa, ambiente, serie, nDps, cpfTomador, nomeTomador, descricao, valor,
   dataAtendimento, competencia = null, agora = new Date(), enderecoTomador = null, substituicao = null,
+  versao = versaoLeiaute(ambiente),
 }) {
   const emissao = dataHoraBrasilia(agora)
   let dCompet = competencia
@@ -240,8 +120,7 @@ function montarDps({
   if (sp.tribISSQN) definir(inf, 'valores/trib/tribMun/tribISSQN', sp.tribISSQN)
   if (sp.tpRetISSQN) definir(inf, 'valores/trib/tribMun/tpRetISSQN', sp.tpRetISSQN)
   definir(inf, 'valores/vServPrest/vServ', formatarValor(valor))
-  const grupos = gruposNt009(ambiente, emissao.data)
-  if (Object.values(grupos).some(Boolean)) aplicarLeiauteNt009(inf, sp, grupos)
+  ajustarLeiaute(dps, versao, sp)
   return dps
 }
 
@@ -282,5 +161,5 @@ function folhas(dps) {
 
 module.exports = {
   NS, VER_APLIC, CAMPOS_VARIAVEIS, CODIGOS_ATIVIDADE_SN, carregarGabarito, idDps, formatarValor, montarDps, folhas,
-  dataHoraBrasilia, usaLeiauteNt009, aplicarSubstituicao, MOTIVOS_SUBSTITUICAO, gruposNt009, aplicarLeiauteNt009, aplicarIbsCbs, FORMATOS_IBSCBS,
+  dataHoraBrasilia, aplicarSubstituicao, MOTIVOS_SUBSTITUICAO, FORMATOS_IBSCBS,
 }

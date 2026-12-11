@@ -53,42 +53,83 @@ Decisões (15/10/2026):
 - Tela "Emitir NFS-e": link **PDF (DANFSe)** ao lado de "XML NFS-e" nas notas autorizadas.
 - Testes: `danfse.test.cjs` e `painelNfse.test.cjs` (`npm run test:nfse`, 42 no total).
 
-## Leiaute NT 009/2026 (20/10/2026)
+## Leiaute da DPS: 1.01 e 1.02 (NT 009) — 11/12/2026
 
-A NT SE/CGNFS-e nº 009 v1.01 (Anexo VI v1.04.01) mudou a DPS. Na produção restrita passou a valer
-depois de 15/10/2026 (em 20/10 a Sefin rejeitou com E1235: faltava `finNFSe`); na produção, a partir
-de **03/11/2026**. `dps.js` (`aplicarLeiauteNt009`) insere, só a partir dessas datas:
+Desde 08/12/2026 a produção tem dois endereços da Sefin, e **cada um só aceita a sua versão**:
 
-- `finNFSe = 0` (NFS-e regular) logo depois de `tpEmit`;
-- `indDest = 0` (destinatário = tomador) logo depois de `toma`;
-- para optante do Simples ME/EPP ou pendente (`opSimpNac` 3 ou 4): `regApIBSCBSSN` (depois de
-  `regApTribSN`) e `cAtvSN` (antes de `xDescServ`), obrigatórios pelo Anexo VI (RN 313 e 449). Os dois
-  vêm da configuração da empresa (tela "Emitir NFS-e" → Editar), não do gabarito.
-  Simple Care: regApIBSCBSSN = 1 (IBS e CBS pelo SN), cAtvSN = 7 (exclusivamente Anexo III);
-- grupo `IBSCBS` (E0855: obrigatório para competência a partir de 01/10/2026): `cIndOp` e
-  `valores/trib/CST` + `cClassTrib`, mais o NBS do serviço (`cNBS`), também da configuração da empresa.
-  Simple Care: NBS 1.2301.23.00 e cIndOp 030101 (Anexo VIII, odontologia), CST 200 / cClassTrib 200029
-  (saúde humana, Anexo III da LC 214/2025, redução de 60% — a Calculadora recusa 200028, que é educação).
-
-A Sefin liga a NT em fases, então cada grupo tem a sua data por ambiente (`NT009_DATAS` em `dps.js`):
-
-| Grupo | Homologação | Produção |
+| | 1.01 (NT 004 + NT 007) | 1.02 (NT 009, Releases 1 a 3) |
 |---|---|---|
-| finNFSe | 16/10/2026 | a confirmar |
-| IBSCBS (com indDest dentro dele até a fase do indDest) | 20/10/2026 | a confirmar |
-| indDest na raiz de infDPS | 30/10/2026 | a confirmar |
-| regApIBSCBSSN e cAtvSN (Simples) | 03/11/2026 | a confirmar |
+| Produção | `https://sefin.nfse.gov.br/SefinNacional` | `https://sefin.nfse.gov.br/v2` |
+| Produção restrita (homologação) | não | `https://sefin.producaorestrita.nfse.gov.br/SefinNacional` |
+| Atributo `versao` da DPS | `1.01` | `1.02` |
 
-**Produção em 03/11/2026:** a Sefin recusou a DPS com finNFSe (E1235 "invalid child element 'finNFSe'"),
-e em 30/10 tinha autorizado DPS sem nenhum campo da NT 009. A produção segue no leiaute antigo; quando a
-Sefin abrir, ligar com `NFSE_NT009_PRODUCAO_A_PARTIR=AAAA-MM-DD` no Netlify (sem deploy de código).
+**Uma só variável no Netlify liga a produção: `NFSE_LEIAUTE_PRODUCAO=1.02`.** Sem ela (ou com `1.01`), a
+produção continua como está. Endereço, `versao` e campos mudam juntos (`lib/nfse/leiaute.js` e `sefin.js`);
+qualquer outro valor é recusado com erro antes de gastar número. A homologação é sempre 1.02, porque o portal
+só publica esquemas 1.02 para ela. As variáveis antigas `NFSE_NT009_*` e `NFSE_GIBSCBS_VAZIO` não existem mais.
 
-Cada data muda sem mexer no código pela variável `NFSE_NT009_<GRUPO>_<AMBIENTE>=AAAA-MM-DD` no Netlify
-(ex.: `NFSE_NT009_SIMPLES_HOMOLOGACAO`); `NFSE_NT009_PRODUCAO_A_PARTIR` muda a produção de todos.
-**Validado em 20/10/2026:** NFS-e nº 4 da Simple Care autorizada na produção restrita com finNFSe e IBSCBS
-(DPS série 900 nº 11). Antes de 03/11, emitir de novo em homologação depois de 30/10 para conferir a fase
-do indDest; se a Sefin recusar regApIBSCBSSN/cAtvSN em produção, adiar o grupo SIMPLES pela variável. O XSD oficial do leiaute novo ainda não tinha sido publicado em 20/10/2026 (o pacote da
-produção restrita é de 27/07/2026); a ordem dos campos segue a aba "LEIAUTE DPS_NFS-e - RT" do Anexo VI.
+### O que foi confirmado no portal (gov.br/nfse, lido em 11/12/2026)
+
+- **Endereços:** página [APIs - Prod. Restrita e Produção](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/apis-prod-restrita-e-producao)
+  ("Ambiente 1 – v1.01" e "Ambiente 2 – v1.02"). A notícia
+  [Releases 1, 2 e 3 em produção](https://www.gov.br/nfse/pt-br/noticias/releases-1-2-e-3-em-producao) diz que os novos
+  só aceitam documentos na 1.02.
+- **Desligamento da 1.01: ainda sem data.** Será divulgado em Nota Técnica específica. A adequação é recomendada até
+  **01/01/2027** ([notícia](https://www.gov.br/nfse/pt-br/noticias/releases-1-2-e-3-da-nota-tecnica-009-entram-em-producao-em-07-de-dezembro)).
+- **Esquemas e regras:** [Documentação Atual](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual)
+  (XSD 1.02 de 08/12/2026 e Anexo I de 10/12/2026). O XSD da produção restrita é idêntico ao de produção.
+- **Cronograma:** [Releases da NT 009](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/atualizacoes-e-implantacoes/cronograma-das-releases-da-nota-tecnica-009).
+  O **Release 4 (Simples Nacional) está previsto para 24/12/2026** nos dois ambientes.
+
+Não deu para confirmar, porque a documentação interativa das APIs (`/docs/index`) exige certificado digital:
+o caminho exato dos métodos no `/v2` (usamos os mesmos da 1.01: `/nfse`, `/dps/{id}`, `/nfse/{chave}`) e se a
+distribuição aos contribuintes do ADN ganhou caminho novo (a leitura das notas emitidas segue no atual).
+
+### O que muda na DPS 1.02
+
+- `finNFSe = 0` (obrigatório) depois de `tpEmit`; `indDest = 0` (obrigatório) depois de `toma`;
+- em `serv/cServ`, `cNBS` e `cIntContrib` vêm **antes** de `xDescServ`;
+- `vDedRed` virou `vAjusteBC` (`pDR`/`vDR` → `pAjusteBCISSQN`/`vAjusteBCISSQN`);
+- `IBSCBS`: `cIndOp` e `valores/trib/CST` + `cClassTrib`, da configuração da empresa (tela "Emitir NFS-e" →
+  Editar). O XSD trata o grupo como opcional, mas o Anexo I traz a regra E0855 (obrigatório para competência a
+  partir de 01/10/2026), que já rejeitou nota na homologação: por isso o gestor sempre envia o grupo, e
+  **empresa sem CST, cClassTrib e cIndOp configurados não emite na 1.02** (erro antes de gastar número).
+  Nos CST 400, 410 e 820, sem tributação no documento, o `cIndOp` não vai (E0859);
+- `regApIBSCBSSN` e `cAtvSN` (Simples) **não existem no XSD 1.02 atual** e são do Release 4. O código está pronto
+  e desligado (`RELEASE_4` em `leiaute.js`). Continue preenchendo os dois na tela: serão usados depois.
+  Simple Care: regApIBSCBSSN = 1, cAtvSN = 7; NBS 1.2301.23.00, cIndOp 030101, CST 200 / cClassTrib 200029.
+
+O gabarito da empresa pode ser de qualquer versão: o portal passou a gerar notas 1.02, e elas servem de
+gabarito também para emitir na 1.01 (e o contrário). Comércio exterior (`comExt`) e dedução por documentos não têm
+conversão segura: o gestor pede um gabarito da versão em uso.
+
+Na virada, a nota assinada na 1.01 e reenviada depois continua saindo pelo endereço da 1.01, e a consulta "já existe
+NFS-e para esta DPS?" olha os dois endereços. Se um deles não responder, a nota fica indeterminada, sem reenvio.
+
+### Passo a passo para ligar a 1.02 na produção
+
+1. **Antes:** esta versão publicada no Netlify (já inclui a correção de numeração e a chave nova, com letras).
+2. **Configuração:** em "Emitir NFS-e" → Editar, preencher NBS, cIndOp, CST e cClassTrib de **todas** as empresas
+   que emitem por certificado. Quem decide os códigos é o contador; conferir o cIndOp na tabela nova (Anexo VII v1.03.00).
+3. **Homologação:** com uma empresa em homologação, emitir uma nota e conferir "autorizada", o PDF e, na prévia da DPS,
+   `versao="1.02"`.
+4. **Endereço:** num navegador com o certificado A1 instalado, abrir `https://sefin.nfse.gov.br/v2/docs/index` e
+   conferir os métodos `POST /nfse`, `GET /dps/{id}` e `GET /nfse/{chaveAcesso}`. Se o caminho for outro, corrigir
+   `URLS` em `sefin.js` antes de seguir.
+5. **Pendências:** resolver as notas "indeterminada" ou "enviada" de produção, e escolher um horário sem emissão agendada.
+6. **Ligar:** no Netlify, Site configuration → Environment variables, criar `NFSE_LEIAUTE_PRODUCAO` = `1.02` (contexto
+   Production, escopo Functions) e publicar de novo (Deploys → Trigger deploy): variável nova só vale no próximo deploy.
+7. **Conferir:** gerar a prévia de uma nota real (`versao="1.02"`, sem gastar número) e emitir **uma** nota verdadeira.
+   Só liberar as demais depois de ela sair "autorizada".
+8. **Voltar atrás:** apagar a variável (ou pôr `1.01`) e publicar de novo. Funciona enquanto a 1.01 estiver no ar.
+
+**Release 4 (24/12/2026):** pode mudar o XSD da 1.02. Se a ideia é ligar perto dessa data, melhor esperar por ele.
+Quando o portal publicar o XSD novo: trocar os arquivos de `__tests__/fixtures/xsd-1.02`, ver se
+`regApIBSCBSSN`/`cAtvSN` entraram e com que obrigatoriedade, mudar `RELEASE_4` para `true`, rodar os testes e emitir em
+homologação. **Quando a 1.01 for desligada:** tirar o endereço dela de `sefin.js`, senão as consultas ficam inconclusivas.
+
+Testes: `leiaute.test.cjs` valida a DPS assinada contra os XSD oficiais (guardados em `__tests__/fixtures/xsd-*`) com
+`xmllint-wasm`, dependência só de desenvolvimento (rodar `npm install` uma vez depois de atualizar).
 O DANFSe lê `finNFSe`/`indDest`/`dest` da posição nova e da antiga.
 
 ## Cadastro de clientes do prestador (tomadores) — 23/10/2026
@@ -209,11 +250,6 @@ Testes: `enderecoTomador.test.cjs` e o fluxo da function em `recorrente.test.cjs
 O Emissor Web também pode ter usado a série da empresa (RR Planejamento: série 900 nº 3, de 01/12/2025).
 Antes de reservar o número, o emissor consulta `GET /dps/{id}` e adianta `nfse_sequencias` até o primeiro
 livre (`pularNumerosUsados`). Se mesmo assim a Sefin recusar, a mensagem original dela aparece junto.
-
-**Leiaute 1.02:** em 12/2026 a produção ganhou endereços novos para a 1.02 (Sefin: `sefin.nfse.gov.br/v2`,
-a confirmar na página de APIs do portal). O endereço atual, usado pelo gestor, continua na 1.01 até data a
-divulgar; a adequação é recomendada até 01/01/2027. Não ligar `NFSE_NT009_PRODUCAO_A_PARTIR` sem trocar
-também o endereço e a `versao` da DPS.
 
 ## Substituição de NFS-e (01/12/2026)
 

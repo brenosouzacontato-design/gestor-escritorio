@@ -21,6 +21,10 @@ const https = require('https')
 const zlib = require('zlib')
 const { lerElemento, filho } = require('./xml')
 
+// Leitura, não emissão: não muda com NFSE_LEIAUTE_PRODUCAO, e as notas 1.01 e 1.02 são lidas do mesmo jeito.
+// Em 08/12/2026 o portal publicou o ADN v2 (adn.nfse.gov.br/v2), sem dizer se a distribuição aos
+// contribuintes também mudou de caminho. Não trocar por suposição: caminho errado responde 404, que aqui
+// significa "nenhum documento novo", e as notas sumiriam sem erro nenhum.
 const URL_ADN = 'https://adn.nfse.gov.br/contribuintes'
 const TAMANHO_LOTE = 50
 
