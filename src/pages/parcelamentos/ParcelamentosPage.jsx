@@ -12,6 +12,7 @@ import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import CodigosAcessoSimples from './CodigosAcessoSimples'
+import ParcelamentosIntegra from './ParcelamentosIntegra'
 import {
   ORIGENS, listarParcelamentos, prepararImportacao, salvarGuia, urlDaGuia, atualizarParcelamento, vincularEmpresa,
   solicitarBusca, cancelarBusca, buscaEmAndamento, enviarGuia, sugestaoManual, dadosGuiaManual,
@@ -292,6 +293,9 @@ export default function ParcelamentosPage({ clienteFixo = null } = {}) {
       </div>
 
       <CodigosAcessoSimples clientes={clientes} clienteFixo={clienteFixo} parcelamentos={parcelamentos} />
+
+      {/* empresa aberta: parcelamentos do Simples/MEI direto do Integra Contador */}
+      {clienteFixo && <ParcelamentosIntegra clienteId={clienteFixo} />}
 
       {/* Upload */}
       <div
