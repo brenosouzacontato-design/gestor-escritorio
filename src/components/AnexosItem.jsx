@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { PaperclipIcon, UploadCloudIcon, FileIcon, DownloadIcon, Loader2Icon, XIcon, RefreshCwIcon } from 'lucide-react'
+import { PaperclipIcon, UploadCloudIcon, FileIcon, DownloadIcon, Loader2Icon, XIcon, RefreshCwIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
 
 // Anexos de uma obrigação ou tarefa — o mesmo visual no gestor (cards do
 // modal da empresa em Empresas.jsx) e no link da carteira
@@ -25,7 +25,16 @@ const fmtTamanho = (b) => !b ? '' : b < 1024 * 1024 ? `${Math.max(1, Math.round(
 // onEnviar(arquivo, { darBaixa }) → Promise; onAbrir(anexo) → abre/baixa
 // onSubstituir(anexo, arquivo) → Promise (opcional): troca o arquivo de um anexo
 // (ex.: guia recalculada) — sem ele, o botão "Substituir" não aparece.
-export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar, onAbrir, onSubstituir, onClose }) {
+// onAlternarPainel(anexo) → Promise (opcional): olho que mostra/tira o anexo
+// da obrigação do painel do cliente (painel_exibicao) — sem ele, sem olho.
+export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar, onAbrir, onSubstituir, onAlternarPainel, onClose }) {
+  const [alternando, setAlternando] = useState(null) // id do anexo com o olho em andamento
+  const alternarPainel = async (a) => {
+    setAlternando(a.id)
+    setErro(null)
+    try { await onAlternarPainel(a) } catch (e) { setErro(`Não foi possível alterar o painel: ${e.message}`) }
+    setAlternando(null)
+  }
   const inputRef = useRef(null)
   const substituirRef = useRef(null)
   const [trocando, setTrocando] = useState(null) // anexo sendo substituído
@@ -81,8 +90,22 @@ export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar
             <input ref={substituirRef} type="file" style={{ display: 'none' }}
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) substituir(f); else setTrocando(null) }} />
           )}
-          {anexos.map((a) => (
+          {anexos.map((a) => {
+            const temOlho = onAlternarPainel && a.obrigacao_id && 'painel_exibicao' in a
+            const oculto = a.painel_exibicao === 'oculto'
+            return (
             <div key={a.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+            {temOlho && (
+              <button type="button" onClick={() => alternarPainel(a)} disabled={alternando === a.id}
+                title={oculto ? 'Fora do painel do cliente — clique para mostrar' : 'Aparece no painel do cliente — clique para tirar'}
+                aria-label={oculto ? 'Mostrar no painel do cliente' : 'Tirar do painel do cliente'}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, width: 32, cursor: 'pointer',
+                  background: oculto ? 'var(--surface2)' : 'var(--accent-dim)', border: '1px solid var(--border)', borderRadius: 8,
+                  color: oculto ? 'var(--text3)' : 'var(--accent)' }}>
+                {alternando === a.id ? <Loader2Icon size={14} style={{ animation: 'spin 0.8s linear infinite' }} />
+                  : oculto ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+              </button>
+            )}
             <button type="button" onClick={() => onAbrir(a)} title="Abrir / baixar"
               style={{ display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', cursor: 'pointer', flex: 1, minWidth: 0,
                 background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 10px' }}>
@@ -92,6 +115,7 @@ export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar
                 <span style={{ fontSize: 10.5, color: 'var(--text3)' }}>
                   {new Date(a.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
                   {a.tamanho_bytes ? ` · ${fmtTamanho(a.tamanho_bytes)}` : ''}
+                  {temOlho && oculto ? ' · fora do painel' : ''}
                 </span>
               </span>
               <DownloadIcon size={13} color="var(--text3)" style={{ flexShrink: 0 }} />
@@ -105,7 +129,8 @@ export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar
               </button>
             )}
             </div>
-          ))}
+            )
+          })}
         </div>
 
         {/* enviar novos */}

@@ -13,6 +13,7 @@ import {
   listarDocumentosPorCliente, abrirLinkAssinado, uploadArquivo, listarCandidatos, definirExibicaoPainel,
   identificarDocumento, criarDocumento, confirmarDocumento, excluirDocumento, reatribuirDocumento,
   anexarDocumentoAoItem, substituirAnexoDoItem,
+  proximaExibicaoPainel,
 } from './documentos/documentosApi'
 import { BotaoAnexos, AnexosItemModal } from '../components/AnexosItem'
 import OpcoesCandidatos from '../components/OpcoesCandidatos'
@@ -1005,6 +1006,12 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
             await recarregarAnexosDrawer(drawer.c.id)
             show?.('Anexo substituído')
           }}
+          onAlternarPainel={async (doc) => {
+            const novo = proximaExibicaoPainel(doc)
+            await definirExibicaoPainel(doc.id, novo)
+            setAnexosDrawer(prev => prev.map(d => d.id === doc.id ? { ...d, painel_exibicao: novo } : d))
+            show?.(novo === 'oculto' ? 'Documento tirado do painel do cliente (continua aqui no gestor).' : 'Documento vai aparecer no painel do cliente.')
+          }}
           onAbrir={(doc) => abrirLinkAssinado(doc.storage_path).catch(e => show?.('Erro: ' + e.message))}
           onClose={() => setAnexoAlvo(null)}
         />
@@ -1172,7 +1179,7 @@ export function AbaAnexosEmpresa({ clienteId }) {
   // vai sozinha; declaração, recibo, folha... o escritório escolhe.
   const alternarPainel = async (doc) => {
     const mostrar = doc.painel_exibicao === 'oculto'
-    const novo = mostrar ? (/guia|darf/i.test(doc.nome_arquivo || '') ? 'guia' : 'visivel') : 'oculto'
+    const novo = proximaExibicaoPainel(doc)
     setProcessandoDocId(doc.id)
     try {
       await definirExibicaoPainel(doc.id, novo)
