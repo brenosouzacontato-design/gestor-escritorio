@@ -61,7 +61,8 @@
 // Leitura de lotes/notas é feita direto pelo navegador (RLS: usuário logado só lê). Toda escrita passa
 // por aqui, onde valem a máquina de estados, a reserva de número e a duplicidade.
 //
-// Variáveis no Netlify: SUPABASE_URL, SUPABASE_SERVICE_KEY, NFSE_CERT_KEY, NFSE_EMAILS_PERMITIDOS (opcional)
+// Variáveis no Netlify: SUPABASE_URL, SUPABASE_SERVICE_KEY, NFSE_CERT_KEY, NFSE_EMAILS_PERMITIDOS (opcional),
+// NFSE_LEIAUTE_PRODUCAO (opcional: 1.01, padrão, ou 1.02; ver docs/nfse-emissao.md)
 
 const { ErroHttp, exigirUsuario, responder, supabaseServico } = require('./lib/nfse/auth')
 const { cifrar, decifrar } = require('./lib/nfse/cofre')

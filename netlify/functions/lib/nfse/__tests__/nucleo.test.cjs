@@ -29,6 +29,7 @@ function gerar(caso) {
     gabarito: carregarGabarito(gabaritoXml), empresa, ambiente: caso.ambiente, serie: caso.serie, nDps: caso.n_dps,
     cpfTomador: caso.cpf, nomeTomador: caso.tomador, descricao: caso.descricao, valor: caso.valor,
     dataAtendimento: caso.data_atendimento, competencia: caso.competencia, agora: new Date(casos.agora),
+    versao: '1.01', // o app Python gera a 1.01; a 1.02 está em leiaute.test.cjs
   })
   return assinar(dps, cert)
 }

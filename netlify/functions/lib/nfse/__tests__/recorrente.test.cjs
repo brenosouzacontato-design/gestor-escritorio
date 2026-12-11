@@ -45,7 +45,7 @@ test('CNPJ do tomador: validação e tag CNPJ na DPS', () => {
   const gabarito = carregarGabarito(fs.readFileSync(path.join(G, 'gabarito_dps.xml'), 'utf8'))
   const empresa = { cnpj: '47619250000178', codigoMunicipio: '3154606', regraCompetencia: 'mes_do_atendimento', servicoPadrao: {} }
   const dps = montarDps({ gabarito, empresa, ambiente: 'homologacao', serie: '900', nDps: 1, cpfTomador: MARKET, nomeTomador: 'Market Ltda',
-    descricao: 'Coleta', valor: '10.00', dataAtendimento: '2026-09-04', agora: new Date('2026-09-10T12:00:00Z') })
+    descricao: 'Coleta', valor: '10.00', dataAtendimento: '2026-09-04', agora: new Date('2026-09-10T12:00:00Z'), versao: '1.01' })
   assert.match(serializar(dps), new RegExp(`<toma><CNPJ>${MARKET}</CNPJ><xNome>Market Ltda</xNome></toma>`))
 })
 
