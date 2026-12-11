@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { KeyRoundIcon, CalculatorIcon, LayersIcon, FileTextIcon, FileDownIcon, SendIcon, RefreshCwIcon, AlertTriangleIcon, UploadIcon } from 'lucide-react'
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
-import { cabecalhosFunctions } from '../../lib/supabase'
+import { chamarIntegra } from './integraApi'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import { RelatorioRecalculos } from './RecalculoGuia'
 
@@ -10,14 +10,7 @@ import { RelatorioRecalculos } from './RecalculoGuia'
 // DAS das parcelas dos parcelamentos do Simples/MEI. Servidor: netlify/functions/integra-contador.js.
 // Ver docs/integra-contador.md. Cada consulta/emissão é cobrada pelo SERPRO por requisição.
 
-async function chamar(acao, dados = {}) {
-  const r = await fetch('/.netlify/functions/integra-contador', {
-    method: 'POST', headers: await cabecalhosFunctions(), body: JSON.stringify({ acao, ...dados }),
-  })
-  const corpo = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(corpo.erro || corpo.error || `Erro ${r.status}`)
-  return corpo
-}
+const chamar = chamarIntegra
 
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 16, marginBottom: 14 }
 const rotulo = { fontSize: 11, color: 'var(--text2)', marginBottom: 3, display: 'block' }

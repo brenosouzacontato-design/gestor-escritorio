@@ -13,8 +13,8 @@ import { BotaoAnexos, AnexosItemModal } from '../../components/AnexosItem'
 import ModalLembrete from '../../components/ModalLembrete'
 import { ModalAtribuir } from '../andamento/modaisObrigacao'
 import { listarLembretesPorItens } from '../andamento/lembretesApi'
-import { listarDocumentosPorCliente, anexarDocumentoAoItem, abrirLinkAssinado, substituirAnexoDoItem, definirExibicaoPainel, proximaExibicaoPainel } from '../documentos/documentosApi'
-import { extrairValorGuia } from '../painel/painelApi'
+import { listarDocumentosPorCliente, anexarDocumentoAoItem, abrirLinkAssinado, substituirAnexoDoItem, definirExibicaoPainel, proximaExibicaoPainel, excluirDocumentoComJustificativa } from '../documentos/documentosApi'
+import { extrairValorGuia, marcarGuiaPaga } from '../painel/painelApi'
 
 const feita = (o) => o.status === 'concluido' || o.status === 'nao_aplica'
 
@@ -123,6 +123,16 @@ export function useAcoesEmpresa(cliente, obrigacaoIds, tarefaIds) {
             await substituirAnexoDoItem({ clienteId, anexo, arquivo })
             await recarregarAnexos()
             show?.('Anexo substituído')
+          }}
+          onMarcarPaga={async (doc, paga, justificativa) => {
+            const patch = await marcarGuiaPaga(doc.id, paga, justificativa)
+            setAnexos((lista) => lista.map((d) => (d.id === doc.id ? { ...d, ...patch } : d)))
+            show?.(paga ? 'Guia marcada como paga.' : 'Guia voltou a ficar em aberto.')
+          }}
+          onExcluir={async (doc, justificativa) => {
+            await excluirDocumentoComJustificativa(doc, justificativa)
+            await recarregarAnexos()
+            show?.('Documento excluído (justificativa registrada).')
           }}
           onAlternarPainel={async (doc) => {
             const novo = proximaExibicaoPainel(doc)

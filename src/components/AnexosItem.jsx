@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { PaperclipIcon, UploadCloudIcon, FileIcon, DownloadIcon, Loader2Icon, XIcon, RefreshCwIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
+import { PaperclipIcon, UploadCloudIcon, FileIcon, DownloadIcon, Loader2Icon, XIcon, RefreshCwIcon, EyeIcon, EyeOffIcon, CheckCircle2Icon, Trash2Icon } from 'lucide-react'
 
 // Anexos de uma obrigação ou tarefa — o mesmo visual no gestor (cards do
 // modal da empresa em Empresas.jsx) e no link da carteira
@@ -27,7 +27,34 @@ const fmtTamanho = (b) => !b ? '' : b < 1024 * 1024 ? `${Math.max(1, Math.round(
 // (ex.: guia recalculada) — sem ele, o botão "Substituir" não aparece.
 // onAlternarPainel(anexo) → Promise (opcional): olho que mostra/tira o anexo
 // da obrigação do painel do cliente (painel_exibicao) — sem ele, sem olho.
-export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar, onAbrir, onSubstituir, onAlternarPainel, onClose }) {
+// onMarcarPaga(anexo, paga, justificativa) → Promise (opcional): marca/desmarca
+// a guia da obrigação como paga (baixa manual, com justificativa).
+// onExcluir(anexo, justificativa) → Promise (opcional): exclui com justificativa.
+export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar, onAbrir, onSubstituir, onAlternarPainel, onMarcarPaga, onExcluir, onClose }) {
+  // pedido de justificativa aberto embaixo de um anexo: { id, acao: 'paga' | 'excluir' }
+  const [pedido, setPedido] = useState(null)
+  const [justificativa, setJustificativa] = useState('')
+  const [salvandoAcao, setSalvandoAcao] = useState(null) // id do anexo
+  const abrirPedido = (a, acao) => { setPedido(pedido?.id === a.id && pedido.acao === acao ? null : { id: a.id, acao }); setJustificativa(''); setErro(null) }
+  const confirmarPedido = async (a) => {
+    if (!justificativa.trim()) { setErro('Escreva a justificativa.'); return }
+    setSalvandoAcao(a.id)
+    setErro(null)
+    try {
+      if (pedido.acao === 'paga') await onMarcarPaga(a, true, justificativa)
+      else await onExcluir(a, justificativa)
+      setPedido(null)
+      setJustificativa('')
+    } catch (e) { setErro(e.message) }
+    setSalvandoAcao(null)
+  }
+  const desmarcarPaga = async (a) => {
+    if (!window.confirm(`Desmarcar "${a.nome_arquivo}" como paga? A guia volta a ficar em aberto.`)) return
+    setSalvandoAcao(a.id)
+    setErro(null)
+    try { await onMarcarPaga(a, false) } catch (e) { setErro(e.message) }
+    setSalvandoAcao(null)
+  }
   const [alternando, setAlternando] = useState(null) // id do anexo com o olho em andamento
   const alternarPainel = async (a) => {
     setAlternando(a.id)
@@ -93,8 +120,15 @@ export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar
           {anexos.map((a) => {
             const temOlho = onAlternarPainel && a.obrigacao_id && 'painel_exibicao' in a
             const oculto = a.painel_exibicao === 'oculto'
+            const ehGuia = !!a.obrigacao_id
+            const paga = !!a.pago_em
+            const ocupado = salvandoAcao === a.id
+            const botaoIcone = { display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, width: 32, cursor: 'pointer',
+              background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text3)' }
+            const aberto = pedido?.id === a.id ? pedido.acao : null
             return (
-            <div key={a.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+            <div key={a.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
             {temOlho && (
               <button type="button" onClick={() => alternarPainel(a)} disabled={alternando === a.id}
                 title={oculto ? 'Fora do painel do cliente — clique para mostrar' : 'Aparece no painel do cliente — clique para tirar'}
@@ -116,17 +150,53 @@ export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar
                   {new Date(a.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
                   {a.tamanho_bytes ? ` · ${fmtTamanho(a.tamanho_bytes)}` : ''}
                   {temOlho && oculto ? ' · fora do painel' : ''}
+                  {ehGuia && paga && <span style={{ color: 'var(--ok)', fontWeight: 700 }}> · paga {new Date(a.pago_em).toLocaleDateString('pt-BR')}</span>}
                 </span>
               </span>
               <DownloadIcon size={13} color="var(--text3)" style={{ flexShrink: 0 }} />
             </button>
             {onSubstituir && (
-              <button type="button" disabled={!!trocando} title="Substituir este arquivo por outro (o atual é apagado)"
+              <button type="button" disabled={!!trocando} title="Substituir este arquivo por outro (o atual é apagado)" aria-label="Substituir"
                 onClick={() => { setTrocando(a); substituirRef.current?.click() }}
                 style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, cursor: trocando ? 'default' : 'pointer', fontSize: 11, fontWeight: 600,
-                  background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '0 9px', color: 'var(--text2)', opacity: trocando && trocando.id !== a.id ? 0.5 : 1 }}>
-                {trocando?.id === a.id ? <Loader2Icon size={12} style={{ animation: 'spin 0.8s linear infinite' }} /> : <RefreshCwIcon size={12} />} Substituir
+                  background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '0 9px', justifyContent: 'center', color: 'var(--text2)', opacity: trocando && trocando.id !== a.id ? 0.5 : 1 }}>
+                {trocando?.id === a.id ? <Loader2Icon size={12} style={{ animation: 'spin 0.8s linear infinite' }} /> : <RefreshCwIcon size={12} />}
               </button>
+            )}
+            {onMarcarPaga && ehGuia && (
+              <button type="button" disabled={ocupado}
+                onClick={() => (paga ? desmarcarPaga(a) : abrirPedido(a, 'paga'))}
+                title={paga ? `Paga em ${new Date(a.pago_em).toLocaleDateString('pt-BR')} — clique para desmarcar` : 'Marcar como paga'}
+                aria-label={paga ? 'Desmarcar como paga' : 'Marcar como paga'}
+                style={{ ...botaoIcone, ...(paga || aberto === 'paga' ? { background: 'var(--ok-dim, var(--accent-dim))', color: 'var(--ok)' } : {}) }}>
+                {ocupado && !aberto ? <Loader2Icon size={14} style={{ animation: 'spin 0.8s linear infinite' }} /> : <CheckCircle2Icon size={14} />}
+              </button>
+            )}
+            {onExcluir && (
+              <button type="button" disabled={ocupado} onClick={() => abrirPedido(a, 'excluir')}
+                title="Excluir (pede justificativa)" aria-label="Excluir"
+                style={{ ...botaoIcone, ...(aberto === 'excluir' ? { background: 'var(--danger-dim, var(--surface2))', color: 'var(--danger)' } : {}) }}>
+                <Trash2Icon size={14} />
+              </button>
+            )}
+            </div>
+            {aberto && (
+              <div style={{ border: `1px solid ${aberto === 'excluir' ? 'var(--danger)' : 'var(--ok)'}`, borderRadius: 8, padding: 8, background: 'var(--surface2)' }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text1)', marginBottom: 4 }}>
+                  {aberto === 'excluir' ? 'Por que excluir este documento?' : 'Justificativa da baixa (marcar como paga)'}
+                </div>
+                <textarea autoFocus rows={2} value={justificativa} onChange={(e) => setJustificativa(e.target.value)}
+                  placeholder={aberto === 'excluir' ? 'Ex.: guia errada, substituída por outra, enviada em duplicidade…' : 'Ex.: cliente confirmou pagamento por telefone…'}
+                  style={{ width: '100%', boxSizing: 'border-box', fontSize: 12, padding: '6px 8px', border: '1px solid var(--border)', borderRadius: 6,
+                    background: 'var(--surface)', color: 'var(--text1)', resize: 'vertical', fontFamily: 'inherit' }} />
+                <div style={{ display: 'flex', gap: 6, marginTop: 6, justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPedido(null)} disabled={ocupado}>Cancelar</button>
+                  <button type="button" className={`btn btn-sm ${aberto === 'excluir' ? 'btn-danger' : 'btn-accent'}`} onClick={() => confirmarPedido(a)}
+                    disabled={ocupado || !justificativa.trim()}>
+                    {ocupado ? 'Salvando…' : aberto === 'excluir' ? 'Excluir' : 'Marcar como paga'}
+                  </button>
+                </div>
+              </div>
             )}
             </div>
             )

@@ -7,13 +7,13 @@ import { chavePainel, urlPublica } from '../lib/linksPublicos'
 import { listarDepartamentos, criarDepartamento, gerarObrigacoesRecorrentesCompetencia } from './andamento/andamentoApi'
 import { NovaObrigacaoModal, ModalTarefasLote, ModalObrigacoesLote, ModalBase, ModalAtribuir } from './andamento/modaisObrigacao'
 import { atribuidaAoCliente } from '../lib/responsavel'
-import { uploadDeclaracaoSimples, uploadSituacaoFiscal, obterCndManual, salvarCndManual } from './painel/painelApi'
+import { uploadDeclaracaoSimples, uploadSituacaoFiscal, obterCndManual, salvarCndManual, marcarGuiaPaga } from './painel/painelApi'
 import PainelViewerModal from './painel/PainelViewerModal'
 import {
   listarDocumentosPorCliente, abrirLinkAssinado, uploadArquivo, listarCandidatos, definirExibicaoPainel,
   identificarDocumento, criarDocumento, confirmarDocumento, excluirDocumento, reatribuirDocumento,
   anexarDocumentoAoItem, substituirAnexoDoItem,
-  proximaExibicaoPainel,
+  proximaExibicaoPainel, excluirDocumentoComJustificativa,
 } from './documentos/documentosApi'
 import { BotaoAnexos, AnexosItemModal } from '../components/AnexosItem'
 import OpcoesCandidatos from '../components/OpcoesCandidatos'
@@ -1005,6 +1005,16 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
             await substituirAnexoDoItem({ clienteId: drawer.c.id, anexo, arquivo })
             await recarregarAnexosDrawer(drawer.c.id)
             show?.('Anexo substituído')
+          }}
+          onMarcarPaga={async (doc, paga, justificativa) => {
+            const patch = await marcarGuiaPaga(doc.id, paga, justificativa)
+            setAnexosDrawer(prev => prev.map(d => d.id === doc.id ? { ...d, ...patch } : d))
+            show?.(paga ? 'Guia marcada como paga.' : 'Guia voltou a ficar em aberto.')
+          }}
+          onExcluir={async (doc, justificativa) => {
+            await excluirDocumentoComJustificativa(doc, justificativa)
+            await recarregarAnexosDrawer(drawer.c.id)
+            show?.('Documento excluído (justificativa registrada).')
           }}
           onAlternarPainel={async (doc) => {
             const novo = proximaExibicaoPainel(doc)

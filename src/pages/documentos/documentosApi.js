@@ -424,6 +424,31 @@ export async function excluirDocumento(id, { desfazerVinculo = false } = {}) {
   if (error) throw error;
 }
 
+// Exclui uma guia/documento com justificativa obrigatória: registra em
+// documentos_excluidos (supabase-schema-documentos-excluidos.sql) e só então
+// apaga arquivo e registro. A baixa da obrigação fica como estava.
+export async function excluirDocumentoComJustificativa(doc, justificativa) {
+  if (!justificativa?.trim()) throw new Error('Informe a justificativa da exclusão.');
+  const { data: u } = await supabase.auth.getUser();
+  const { error } = await supabase.from('documentos_excluidos').insert({
+    documento_id: doc.id,
+    cliente_id: doc.cliente_id || null,
+    obrigacao_id: doc.obrigacao_id || null,
+    parcelamento_id: doc.parcelamento_id || null,
+    nome_arquivo: doc.nome_arquivo || null,
+    valor_guia: doc.valor_guia ?? null,
+    vencimento_guia: doc.vencimento_guia || null,
+    pago_em: doc.pago_em || null,
+    justificativa: justificativa.trim(),
+    excluido_por: u?.user?.email || 'escritório',
+  });
+  if (error) {
+    if (/documentos_excluidos/.test(error.message || '')) throw new Error('Falta rodar o supabase-schema-documentos-excluidos.sql no Supabase.');
+    throw error;
+  }
+  await excluirDocumento(doc.id, { desfazerVinculo: false });
+}
+
 // Substitui o arquivo de um anexo de obrigação/tarefa (ex.: guia recalculada):
 // grava o novo ligado ao mesmo item e apaga o antigo (arquivo e registro). A
 // baixa do item fica como estava. O novo é lido de novo pela IA (valor/vencimento).
