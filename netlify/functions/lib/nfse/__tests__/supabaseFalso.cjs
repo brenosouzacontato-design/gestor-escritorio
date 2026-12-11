@@ -19,6 +19,7 @@ function criarSupabaseFalso({ usuarios = {}, tabelas = {} } = {}) {
       select() { if (op !== 'select') retornar = true; return q },
       eq(c, v) { filtros.push((r) => r[c] === v); return q },
       neq(c, v) { filtros.push((r) => r[c] !== v); return q },
+      lt(c, v) { filtros.push((r) => r[c] != null && r[c] < v); return q },
       lte(c, v) { filtros.push((r) => r[c] != null && r[c] <= v); return q },
       gte(c, v) { filtros.push((r) => r[c] != null && r[c] >= v); return q },
       in(c, vs) { filtros.push((r) => vs.includes(r[c])); return q },
@@ -53,7 +54,7 @@ function criarSupabaseFalso({ usuarios = {}, tabelas = {} } = {}) {
       } else if (op === 'upsert') {
         const k = (opcoes.onConflict || 'id').split(',')
         const existente = linhas.find((r) => k.every((c) => r[c] === dados[c]))
-        if (existente) Object.assign(existente, dados)
+        if (existente && !opcoes.ignoreDuplicates) Object.assign(existente, dados)
         const novo = existente ? null : { id: uid(), criado_em: new Date().toISOString(), ...dados }
         if (novo) linhas.push(novo)
         out = [existente || novo]

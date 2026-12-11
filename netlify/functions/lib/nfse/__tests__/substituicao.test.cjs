@@ -75,7 +75,7 @@ test('DPS da substituta leva <subst> antes de <prest>, assinada', () => {
 
 test('substituição: chave e motivo conferidos', () => {
   const inf = filho(carregarGabarito(GABARITO), 'infDPS')
-  assert.throws(() => aplicarSubstituicao(inf, { chave: '123', motivo: 'Correção da descrição do serviço.' }), /50 dígitos/)
+  assert.throws(() => aplicarSubstituicao(inf, { chave: '123', motivo: 'Correção da descrição do serviço.' }), /50 caracteres/)
   assert.throws(() => aplicarSubstituicao(inf, { chave: CHAVE_1, codigo: '99', motivo: 'curto' }), /15 caracteres/)
   assert.throws(() => aplicarSubstituicao(inf, { chave: CHAVE_1, codigo: '07', motivo: 'Correção da descrição do serviço.' }), /Motivo/)
   aplicarSubstituicao(inf, null)
