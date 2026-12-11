@@ -9,13 +9,16 @@
 // - Timeout/erro de rede/5xx → indeterminada. Antes de reenviar, SEMPRE consulta GET /dps/{id}:
 //   se a NFS-e existe, vira autorizada; só reenvia se a Sefin responder que não existe (E2404).
 
-const { carregarGabarito, montarDps } = require('./dps')
+const { carregarGabarito, montarDps, idDps } = require('./dps')
 const { assinar } = require('./assinatura')
 const { serializar } = require('./xml')
 const { ErroRede, descomprimir, ok } = require('./sefin')
 const { resolverEnderecoTomador } = require('./enderecoTomador')
 
 const CODIGO_DPS_INEXISTENTE = 'E2404'
+// Procura de número livre na série (ver pularNumerosUsados)
+const PRAZO_NUMERO_LIVRE_MS = 4000
+const CONSULTAS_POR_VEZ = 10
 
 // Explicações mais diretas para os códigos mais comuns. O texto original da Sefin sempre aparece junto.
 const EXPLICACOES = {
@@ -84,11 +87,45 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
   })
   const endereco = (nota) => resolverEnderecoTomador({ endereco: nota.endereco, cep: nota.cep, documento: nota.cpf }, buscasEndereco)
 
+  // true: já existe NFS-e para esse número da série; false: livre; null: não deu para saber
+  async function numeroUsado(numero) {
+    try {
+      const r = await cliente.consultarDps(idDps(empresa.codigo_municipio, empresa.cnpj, empresa.serie_dps, numero))
+      if (ok(r) && r.dados.chaveAcesso) return true
+      return r.status === 404 && errosDaResposta(r).some(([c]) => c === CODIGO_DPS_INEXISTENTE) ? false : null
+    } catch (e) {
+      if (!(e instanceof ErroRede)) throw e
+      return null
+    }
+  }
+
+  // Antes de reservar: se o próximo número da série já foi usado fora do gestor (Emissor Web do portal,
+  // outro sistema), adianta a sequência até o primeiro livre. Sem resposta da Sefin dentro do prazo,
+  // segue com o número que tem: a conferência depois do envio continua valendo.
+  async function pularNumerosUsados() {
+    const inicial = await repo.proximoNumero(empresa.cliente_id, empresa.ambiente, empresa.serie_dps)
+    const limite = Date.now() + PRAZO_NUMERO_LIVRE_MS
+    let proximo = inicial
+    for (let quantos = 1; Date.now() < limite; quantos = CONSULTAS_POR_VEZ) {
+      let relogio
+      const usados = await Promise.race([
+        Promise.all(Array.from({ length: quantos }, (_, i) => numeroUsado(proximo + i))),
+        new Promise((resolve) => { relogio = setTimeout(resolve, limite - Date.now(), []) }),
+      ])
+      clearTimeout(relogio)
+      const livre = usados.findIndex((u) => u !== true)
+      proximo += livre < 0 ? usados.length : livre
+      if (livre >= 0 || !usados.length) break
+    }
+    if (proximo > inicial) await repo.avancarSequencia(empresa.cliente_id, empresa.ambiente, empresa.serie_dps, proximo - 1)
+  }
+
   // validada → numero_reservado → XML assinado gravado na nota
   async function preparar(nota) {
     let end
     if (nota.estado === 'validada') {
       end = await endereco(nota)
+      await pularNumerosUsados()
       // Monta antes de gastar um número da série: erro de dados aparece sem queimar numeração
       montar(nota, await repo.proximoNumero(empresa.cliente_id, empresa.ambiente, empresa.serie_dps), empresa.serie_dps, end)
       await repo.reservarNumero(nota.id, usuario)
@@ -108,7 +145,7 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
   // da DPS pode ter sido usado antes por outra emissão (ex.: o Emissor Web do
   // portal, que também usa a série 900): aí a NFS-e encontrada é a antiga, de
   // outro serviço, e não pode virar a desta nota.
-  async function autorizar(nota, chave, nfseB64, detalhe, { conferir = false } = {}) {
+  async function autorizar(nota, chave, nfseB64, detalhe, { conferir = false, recusa = '' } = {}) {
     if (!nfseB64) {
       try {
         const r = await cliente.consultarNfse(chave)
@@ -123,8 +160,10 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
       if (nossa && achada && nossa !== achada) {
         const msg = `O número da DPS (série ${nota.serie} nº ${nota.n_dps}) já tinha sido usado por outra NFS-e` +
           ` (nº ${numero || '?'}, emitida em ${dataBr(achada)}${valorDaNfse(xml) ? `, R$ ${valorDaNfse(xml)}` : ''}),` +
-          ' provavelmente pelo Emissor Web do portal. Esta nota NÃO foi emitida. Ajuste o próximo número da série' +
-          " para depois das notas emitidas no portal e use 'copiar para corrigir'."
+          ' provavelmente pelo Emissor Web do portal. Esta nota NÃO foi emitida. Emita de novo (ou use' +
+          " 'copiar para corrigir'): o gestor pula os números já usados." +
+          // o motivo da Sefin junto: a recusa pode ter outro erro além do número
+          (recusa ? ` | ${recusa}` : '')
         await repo.mudarEstado(nota.id, nota.estado, 'rejeitada', msg, { mensagem_sefin: msg }, usuario)
         return { estado: 'rejeitada', mensagem: msg }
       }
@@ -224,7 +263,7 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
     const msg = mensagemErros(errosDaResposta(r))
     try {
       const c = await cliente.consultarDps(nota.id_dps)
-      if (ok(c) && c.dados.chaveAcesso) return autorizar(nota, c.dados.chaveAcesso, null, 'NFS-e já existia para esta DPS', { conferir: true })
+      if (ok(c) && c.dados.chaveAcesso) return autorizar(nota, c.dados.chaveAcesso, null, 'NFS-e já existia para esta DPS', { conferir: true, recusa: msg })
     } catch (e) { if (!(e instanceof ErroRede)) throw e }
     await repo.mudarEstado(notaId, 'enviada', 'rejeitada', msg, { mensagem_sefin: msg }, usuario)
     return { estado: 'rejeitada', mensagem: msg }

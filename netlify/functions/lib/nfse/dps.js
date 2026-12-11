@@ -255,8 +255,9 @@ const MOTIVOS_SUBSTITUICAO = ['01', '02', '03', '04', '05', '99']
 function aplicarSubstituicao(inf, substituicao) {
   remover(inf, ['subst'])
   if (!substituicao) return
-  const chave = String(substituicao.chave || '').replace(/\D/g, '')
-  if (chave.length !== 50) throw new Error('Chave de acesso da NFS-e substituída inválida (precisa ter 50 dígitos)')
+  // desde 12/2026 o código final da chave tem letras: 50 caracteres alfanuméricos
+  const chave = String(substituicao.chave || '').replace(/[^0-9A-Za-z]/g, '')
+  if (chave.length !== 50) throw new Error('Chave de acesso da NFS-e substituída inválida (precisa ter 50 caracteres)')
   const codigo = String(substituicao.codigo || '99').padStart(2, '0')
   if (!MOTIVOS_SUBSTITUICAO.includes(codigo)) throw new Error(`Motivo de substituição inválido: ${codigo}`)
   const motivo = espacos(substituicao.motivo).slice(0, 255)
