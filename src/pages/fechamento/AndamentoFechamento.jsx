@@ -7,7 +7,7 @@ import { useStore } from '../../store'
 import { trilhaEmpresa, guiasPorEmpresa } from '../../lib/trilhaFechamento'
 import {
   pendenciasEmpresa, faltaEntregarEmpresa, ordenarAndamento, ORDENS_ANDAMENTO,
-  contagensFechamento, tarefaDaCompetencia,
+  contagensFechamento, tarefaDaCompetencia, tomPendencia,
 } from '../../lib/andamentoFechamento'
 import { listarGuias } from '../entregas/entregasApi'
 
@@ -129,16 +129,48 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
 
   const porStatus = (s) => linhas.filter((l) => l.status === s).length
   const comEntrega = linhas.filter((l) => l.faltaEntregar.length > 0).length
+  const somar = (id) => linhas.reduce(([f, t], l) => [f + l.contagens[id][0], t + l.contagens[id][1]], [0, 0])
+  const pctDe = (f, t) => (t ? `${Math.round((f / t) * 100)}%` : '—')
+  const [obFeitas, obTotal] = somar('obrigacoes')
+  const [atFeitas, atTotal] = somar('atividades')
+  const vencidas = linhas.reduce((n, l) => n + l.pendencias.filter((p) => tomPendencia(p) === 'vencida').length, 0)
 
   if (rows.length === 0) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)', fontSize: 13, flex: 1 }}>Nenhuma empresa encontrada</div>
 
+  // Os painéis de cima (cards e filtros) ficam congelados; só a lista rola,
+  // com o cabeçalho das colunas preso no topo dela.
   return (
-    <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div className="fech-topo">
+        <div className="fech-cards">
+          {Object.keys(STATUS).map((s) => {
+            const { rotulo, Icon } = STATUS[s]
+            return (
+              <div key={s} className={`fech-card fech-card-${s}`} title={`${rotulo}: ${porStatus(s)} de ${linhas.length} empresas`}>
+                <span className="fech-card-rotulo"><Icon size={12} aria-hidden="true" /> {rotulo}</span>
+                <b>{porStatus(s)}</b>
+                <small>de {linhas.length} empresas</small>
+              </div>
+            )
+          })}
+          <div className="fech-card" title="Empresas com guia da competência ainda não entregue ao cliente">
+            <span className="fech-card-rotulo"><SendIcon size={12} aria-hidden="true" /> Entrega pendente</span>
+            <b>{comEntrega}</b>
+            <small>empresas</small>
+          </div>
+          <div className="fech-card" title={`${obFeitas} de ${obTotal} obrigações concluídas${vencidas ? ` · ${vencidas} vencida(s)` : ''}`}>
+            <span className="fech-card-rotulo"><ClipboardCheckIcon size={12} aria-hidden="true" /> Obrigações</span>
+            <b>{pctDe(obFeitas, obTotal)}</b>
+            <small>{obFeitas}/{obTotal}{vencidas ? <span className="fech-card-alerta"> · {vencidas} vencida{vencidas > 1 ? 's' : ''}</span> : null}</small>
+          </div>
+          <div className="fech-card" title={`${atFeitas} de ${atTotal} atividades concluídas`}>
+            <span className="fech-card-rotulo"><ListChecksIcon size={12} aria-hidden="true" /> Atividades</span>
+            <b>{pctDe(atFeitas, atTotal)}</b>
+            <small>{atFeitas}/{atTotal}</small>
+          </div>
+        </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        {Object.keys(STATUS).map((s) => (
-          <SeloStatus key={s} status={s}>{STATUS[s].rotulo}: <b>{porStatus(s)}</b></SeloStatus>
-        ))}
-        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text3)', marginLeft: 'auto' }}>Ordenar:</span>
+        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text3)' }}>Ordenar:</span>
         {Object.entries(ORDENS_ANDAMENTO).map(([id, o]) => (
           <BotaoFiltro key={id} ativo={ordem === id} onClick={() => escolherOrdem(id)}>{o.rotulo}</BotaoFiltro>
         ))}
@@ -147,7 +179,9 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
         <BotaoFiltro ativo={soEntregaPendente} onClick={() => setSoEntregaPendente((v) => !v)}>Só com entrega pendente ({comEntrega})</BotaoFiltro>
       </div>
       {erroGuias && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }} title={erroGuias}>Guias indisponíveis agora: as colunas de documentos podem estar incompletas.</p>}
+      </div>
 
+      <div className="fech-rolagem">
       <div className="fech-lista">
         <div className="fech-linha fech-cabecalho">
           <span className="fech-c-st"><span className="fech-status-rotulo">Status geral</span></span>
@@ -165,6 +199,7 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
       <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }}>
         Clique na linha para abrir a empresa em uma aba. Documentos são as guias da competência na Central de Entregas.
       </p>
+      </div>
     </div>
   )
 }
