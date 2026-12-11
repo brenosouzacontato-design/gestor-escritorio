@@ -81,7 +81,7 @@ test('emissão com sucesso: número reservado, XML assinado guardado, NFS-e grav
   assert.equal(n.xml_retorno, nfseXml())
   assert.equal(totais(await repo.listarNotasLote(n.lote_id)).emitido, '650.00')
   assert.equal((await emissor.emitir(a)).estado, 'autorizada')
-  assert.deepEqual(sefin.chamadas, ['POST /nfse']) // emitir de novo não reenvia
+  assert.deepEqual(sefin.chamadas, ['GET /dps', 'POST /nfse']) // emitir de novo não reenvia
 })
 
 test('timeout com nota gerada: reconsulta encontra, sem segundo envio', async () => {
@@ -99,7 +99,7 @@ test('timeout sem nota: reenvia o MESMO XML depois do E2404', async () => {
   sefin.post = ['timeout']
   await emissor.emitir(a)
   assert.equal((await emissor.emitir(a)).estado, 'autorizada')
-  assert.deepEqual(sefin.chamadas, ['POST /nfse', 'GET /dps', 'POST /nfse'])
+  assert.deepEqual(sefin.chamadas, ['GET /dps', 'POST /nfse', 'GET /dps', 'POST /nfse'])
   assert.equal(sefin.enviados[0], sefin.enviados[1])
   assert.equal((await repo.obterNota(a)).n_dps, 1)
 })
@@ -107,7 +107,7 @@ test('timeout sem nota: reenvia o MESMO XML depois do E2404', async () => {
 test('reconsulta sem resposta não reenvia', async () => {
   const { sefin, emissor, a } = await ambiente()
   sefin.post = ['timeout']
-  sefin.getDps = ['timeout']
+  sefin.getDps = ['ok', 'timeout'] // a 1ª é a procura de número livre
   await emissor.emitir(a)
   assert.equal((await emissor.emitir(a)).estado, 'indeterminada')
   assert.equal(contar(sefin, 'POST /nfse'), 1)
@@ -152,11 +152,36 @@ test('DPS já usada por outra emissão (portal): rejeita com aviso, não grava a
   sefin.post = [[400, { erros: [{ Codigo: 'E0014', Descricao: 'DPS já utilizada' }] }]]
   sefin.emitidas['DPS315460624761925000017800900000000000000001'] = CHAVE // a do portal
   sefin.nfseConsultada = nfseDeOutraDps('2025-12-30T11:51:15-03:00')
+  sefin.getDps = ['timeout'] // a procura de número livre não conseguiu consultar
   const r = await emissor.emitir(a)
   assert.equal(r.estado, 'rejeitada')
+  assert.match(r.mensagem, / \| E0014 — DPS já utilizada/) // o motivo original da Sefin não se perde
   assert.match(r.mensagem, /série 900 nº 1.*já tinha sido usado.*nº 1.*30\/12\/2025.*R\$ 1\.070,00.*NÃO foi emitida/)
   const n = await repo.obterNota(a)
   assert.deepEqual([n.estado, n.chave_acesso, n.numero_nfse, n.xml_retorno], ['rejeitada', null, null, null])
+})
+
+// Caso RR Planejamento (11/12/2026): números da série usados no portal em 2025
+test('números já usados no portal são pulados antes de reservar', async () => {
+  const { repo, sefin, emissor, a, b } = await ambiente()
+  for (let n = 1; n <= 14; n++) sefin.emitidas[`DPS315460624761925000017800900${String(n).padStart(15, '0')}`] = CHAVE
+  assert.equal((await emissor.emitir(a)).estado, 'autorizada')
+  assert.equal((await repo.obterNota(a)).n_dps, 15)
+  assert.equal(contar(sefin, 'POST /nfse'), 1)
+  assert.equal((await emissor.emitir(b)).estado, 'autorizada')
+  assert.equal((await repo.obterNota(b)).n_dps, 16)
+})
+
+test('avançar a sequência no banco: cria, adianta e nunca volta', async () => {
+  const { criarSupabaseFalso } = require('./supabaseFalso.cjs')
+  const { RepositorioSupabase } = require('../repositorio')
+  const repo = new RepositorioSupabase(criarSupabaseFalso())
+  await repo.avancarSequencia('c', 'producao', '900', 7)
+  assert.equal(await repo.proximoNumero('c', 'producao', '900'), 8)
+  await repo.avancarSequencia('c', 'producao', '900', 5)
+  assert.equal(await repo.proximoNumero('c', 'producao', '900'), 8)
+  await repo.avancarSequencia('c', 'producao', '900', 9)
+  assert.equal(await repo.proximoNumero('c', 'producao', '900'), 10)
 })
 
 test('DPS que já existia e é a nossa (mesmo dhEmi): autoriza normalmente', async () => {

@@ -97,7 +97,7 @@ test('fluxo completo: empresa, certificado cifrado, importar, editar, prévia e 
   assert.equal(em.status, 200)
   assert.equal(em.resultado.estado, 'autorizada')
   assert.equal(em.nota.numero_nfse, '14')
-  assert.deepEqual(chamadas, ['POST /nfse'])
+  assert.deepEqual(chamadas, ['GET /dps/DPS315460624761925000017800900000000000000001', 'POST /nfse'])
 
   // nota pendente não emite
   const pendente = notas.find((n) => n.status_validacao === 'pendente')

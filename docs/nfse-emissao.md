@@ -246,6 +246,17 @@ Testes: `enderecoTomador.test.cjs` e o fluxo da function em `recorrente.test.cjs
 - **Banco:** rodar `supabase-schema-nfse-agendamentos.sql` (tabela `nfse_agendamentos`). Sem ela, o botão
   avisa e o resto da tela segue normal. Código: `lib/nfse/agendamentos.js`.
 
+## Número da DPS já usado no portal (11/12/2026)
+
+O Emissor Web também pode ter usado a série da empresa (RR Planejamento: série 900 nº 3, de 01/12/2025).
+Antes de reservar o número, o emissor consulta `GET /dps/{id}` e adianta `nfse_sequencias` até o primeiro
+livre (`pularNumerosUsados`). Se mesmo assim a Sefin recusar, a mensagem original dela aparece junto.
+
+**Leiaute 1.02:** em 12/2026 a produção ganhou endereços novos para a 1.02 (Sefin: `sefin.nfse.gov.br/v2`,
+a confirmar na página de APIs do portal). O endereço atual, usado pelo gestor, continua na 1.01 até data a
+divulgar; a adequação é recomendada até 01/01/2027. Não ligar `NFSE_NT009_PRODUCAO_A_PARTIR` sem trocar
+também o endereço e a `versao` da DPS.
+
 ## Substituição de NFS-e (01/12/2026)
 
 Nota autorizada não muda. Para corrigir (ex.: descrição), a Sefin emite uma **NFS-e substituta**, com

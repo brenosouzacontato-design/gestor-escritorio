@@ -127,6 +127,15 @@ class RepositorioSupabase {
     return (r ? Number(r.ultimo_numero) : 0) + 1
   }
 
+  // Leva a sequência até `ultimo` (números já usados fora do gestor). Nunca volta: se outra emissão já
+  // passou desse número, fica como está.
+  async avancarSequencia(clienteId, ambiente, serie, ultimo) {
+    await this._q(this.db.from('nfse_sequencias').upsert({ cliente_id: clienteId, ambiente, serie, ultimo_numero: 0 },
+      { onConflict: 'cliente_id,ambiente,serie', ignoreDuplicates: true }))
+    await this._q(this.db.from('nfse_sequencias').update({ ultimo_numero: ultimo })
+      .eq('cliente_id', clienteId).eq('ambiente', ambiente).eq('serie', serie).lt('ultimo_numero', ultimo))
+  }
+
   // Lotes da empresa com notas ainda editáveis (para revalidar quando a configuração muda)
   async listarLotesEmAberto(clienteId, ambiente) {
     const linhas = await this._q(this.db.from('nfse_notas').select('lote_id')
@@ -237,6 +246,11 @@ class RepositorioMemoria {
   }
 
   async proximoNumero(clienteId, ambiente, serie) { return (this.sequencias[`${clienteId}|${ambiente}|${serie}`] || 0) + 1 }
+
+  async avancarSequencia(clienteId, ambiente, serie, ultimo) {
+    const k = `${clienteId}|${ambiente}|${serie}`
+    this.sequencias[k] = Math.max(this.sequencias[k] || 0, ultimo)
+  }
 
   async listarLotesEmAberto(clienteId, ambiente) {
     return [...new Set(this.notas.filter((n) => n.cliente_id === clienteId && n.ambiente === ambiente && EDITAVEIS.includes(n.estado))
