@@ -106,9 +106,10 @@ test('1.02: campos da NT 009 na ordem do XSD, sem os campos do Simples do Releas
 
 test('1.02: tomador PJ com endereço e substituição passam no XSD', async () => {
   const enderecoTomador = { cMun: '3106200', CEP: '30100000', xLgr: 'Rua Tal', nro: '150', xCpl: 'Sala 3', xBairro: 'Centro' }
-  const substituicao = { chave: '31546062247619250000178000000000001326100000000001', codigo: '99', motivo: 'Correção da descrição do serviço' }
+  const chaves = { 1.01: '31546062247619250000178000000000001326100000000001', 1.02: '31546062247619250000178000000000001326120090012AB1' }
+  const substituicao = { codigo: '99', motivo: 'Correção da descrição do serviço' }
   for (const versao of ['1.01', '1.02']) {
-    await valida(gerar({ versao, cpfTomador: '11222333000181', enderecoTomador, substituicao }), versao)
+    await valida(gerar({ versao, cpfTomador: '11222333000181', enderecoTomador, substituicao: { ...substituicao, chave: chaves[versao] } }), versao)
   }
 })
 

@@ -108,8 +108,7 @@ NFS-e para esta DPS?" olha os dois endereços. Se um deles não responder, a not
 
 ### Passo a passo para ligar a 1.02 na produção
 
-1. **Antes:** esta versão publicada, junto com a correção de numeração (`fix/nfse-numero-dps-ja-usado`), que também
-   aceita a chave nova, com letras, na substituição de nota.
+1. **Antes:** esta versão publicada no Netlify (já inclui a correção de numeração e a chave nova, com letras).
 2. **Configuração:** em "Emitir NFS-e" → Editar, preencher NBS, cIndOp, CST e cClassTrib de **todas** as empresas
    que emitem por certificado. Quem decide os códigos é o contador; conferir o cIndOp na tabela nova (Anexo VII v1.03.00).
 3. **Homologação:** com uma empresa em homologação, emitir uma nota e conferir "autorizada", o PDF e, na prévia da DPS,
@@ -251,11 +250,6 @@ Testes: `enderecoTomador.test.cjs` e o fluxo da function em `recorrente.test.cjs
 O Emissor Web também pode ter usado a série da empresa (RR Planejamento: série 900 nº 3, de 01/12/2025).
 Antes de reservar o número, o emissor consulta `GET /dps/{id}` e adianta `nfse_sequencias` até o primeiro
 livre (`pularNumerosUsados`). Se mesmo assim a Sefin recusar, a mensagem original dela aparece junto.
-
-**Leiaute 1.02:** em 12/2026 a produção ganhou endereços novos para a 1.02 (Sefin: `sefin.nfse.gov.br/v2`,
-a confirmar na página de APIs do portal). O endereço atual, usado pelo gestor, continua na 1.01 até data a
-divulgar; a adequação é recomendada até 01/01/2027. Não ligar `NFSE_NT009_PRODUCAO_A_PARTIR` sem trocar
-também o endereço e a `versao` da DPS.
 
 ## Substituição de NFS-e (01/12/2026)
 
