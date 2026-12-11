@@ -1,7 +1,7 @@
 // Regras do painel do cliente (src/pages/painel/painelRegras.js)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guiaSaiDaLista, filtrarOutrasCompetencias, montarGuias, indicadoresPainel } from '../../pages/painel/painelRegras.js';
+import { guiaSaiDaLista, filtrarOutrasCompetencias, montarGuias, indicadoresPainel, anexosPorObrigacao } from '../../pages/painel/painelRegras.js';
 
 const COMP = '10/2026';
 
@@ -87,4 +87,25 @@ test('anexosPorObrigacao: ocultos ficam fora; a guia é o principal; a paga venc
   // como antes: a paga vence a recalculada mais nova; sem paga, a mais recente
   assert.equal(anexosPorObrigacao([d('a', { pago_em: '2026-11-20' }), d('b')]).pg.id, 'a');
   assert.equal(anexosPorObrigacao([d('a'), d('b')]).pg.id, 'b');
+});
+
+test('obrigação com várias guias: uma linha por guia e o total no cabeçalho', () => {
+  const imp = { eh_imposto: true };
+  const impostos = [{ id: 'parc', titulo: 'PARCELAMENTO SIMPLES', tipo: 'PARCELAMENTO', status: 'pendente', competencia: COMP, vencimento: '2026-11-30', tipos_obrigacao: imp }];
+  const g1 = { id: 'g1', obrigacao_id: 'parc', nome_arquivo: 'parcela 3.pdf', valor_guia: 300, vencimento_guia: '2026-10-31', pago_em: '2026-10-30T10:00:00Z', comprovante_path: 'c.pdf', painel_exibicao: 'guia' };
+  const g2 = { id: 'g2', obrigacao_id: 'parc', nome_arquivo: 'parcela 4.pdf', valor_guia: 310.5, vencimento_guia: '2026-11-30', pago_em: null, painel_exibicao: 'guia' };
+  const recibo = { id: 'r', obrigacao_id: 'parc', nome_arquivo: 'recibo.pdf', painel_exibicao: 'visivel' };
+  const anexos = anexosPorObrigacao([g1, recibo, g2]);
+  const [guia] = montarGuias({ impostos, anexos, gerenciais: null }, COMP);
+  assert.deepEqual(guia.guiasDetalhe.map((d) => d.id), ['g1', 'g2']); // o recibo não é guia
+  assert.equal(guia.valorTotal, 610.5);
+  assert.equal(guia.valor, 310.5); // nos cartões/totais só o que falta pagar
+  assert.equal(guia.paga, false);
+  assert.equal(guia.vencimento, '2026-11-30'); // vencimento da que está em aberto
+  assert.equal(guia.guiasDetalhe[0].paga, true);
+
+  // uma guia só (mais um recibo): linha simples, como antes
+  const [simples] = montarGuias({ impostos, anexos: anexosPorObrigacao([g2, recibo]), gerenciais: null }, COMP);
+  assert.equal(simples.guiasDetalhe, undefined);
+  assert.equal(simples.valor, 310.5);
 });

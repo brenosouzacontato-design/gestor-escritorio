@@ -130,6 +130,25 @@ function parseNumero(texto) {
 
 // Link público: resolve o token antes de montar a página (AcessoPainel.jsx);
 // dentro do app (admin) o id já é o do cliente.
+// Troca um anexo de guia em dados.anexos: o principal de cada obrigação e
+// também a cópia dentro de `arquivos` (obrigação com várias guias).
+function trocarAnexo(anexos, id, fn) {
+  return Object.fromEntries(Object.entries(anexos).map(([k, a]) => {
+    const arquivos = a.arquivos?.map((x) => (x.id === id ? fn(x) : x));
+    const novo = a.id === id ? fn(a) : a;
+    return [k, arquivos ? { ...novo, arquivos } : novo];
+  }));
+}
+// Todas as guias anexadas aos impostos do painel (cada uma das guias de uma
+// obrigação com várias), sem os documentos só 'visivel' (declaração, recibo).
+function guiasDosImpostos(d) {
+  return d.impostos.flatMap((o) => {
+    const a = d.anexos[o.id];
+    if (!a) return [];
+    return a.arquivos?.length ? a.arquivos.filter((x) => x.painel_exibicao !== 'visivel') : [a];
+  });
+}
+
 export default function PainelCompartilhadoPage(props) {
   if (props.admin) return <PainelCompartilhado {...props} />;
   return (
@@ -284,8 +303,7 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
   // aplicado o painel segue mostrando "valor na guia".
   useEffect(() => {
     if (!dados) return;
-    const pendentes = dados.impostos
-      .map((o) => dados.anexos[o.id])
+    const pendentes = guiasDosImpostos(dados)
       .filter((a) => a && 'valor_guia_extraido_em' in a && !a.valor_guia_extraido_em && !lendoGuias.has(a.id));
     if (pendentes.length === 0) return;
     setLendoGuias((prev) => new Set([...prev, ...pendentes.map((a) => a.id)]));
@@ -293,9 +311,8 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
       extrairValorGuia(anexo.id)
         .then((r) => setDados((d) => d && {
           ...d,
-          anexos: Object.fromEntries(Object.entries(d.anexos).map(([k, a]) => [k, a.id === anexo.id
-            ? { ...a, valor_guia: r.valor, vencimento_guia: r.vencimento, valor_guia_extraido_em: new Date().toISOString() }
-            : a])),
+          anexos: trocarAnexo(d.anexos, anexo.id,
+            (a) => ({ ...a, valor_guia: r.valor, vencimento_guia: r.vencimento, valor_guia_extraido_em: new Date().toISOString() })),
         }))
         .catch(() => {})
         .finally(() => setLendoGuias((prev) => { const n = new Set(prev); n.delete(anexo.id); return n; }));
@@ -317,17 +334,15 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
     const r = await salvarCodigosGuia(anexo.id, lidos, { releitura });
     setDados((d) => d && {
       ...d,
-      anexos: Object.fromEntries(Object.entries(d.anexos).map(([k, a]) => [k, a.id === anexo.id
-        ? { ...a, linha_digitavel: r.linhaDigitavel, pix_copia_cola: r.pixCopiaCola, codigos_extraidos_em: new Date().toISOString() }
-        : a])),
+      anexos: trocarAnexo(d.anexos, anexo.id,
+        (a) => ({ ...a, linha_digitavel: r.linhaDigitavel, pix_copia_cola: r.pixCopiaCola, codigos_extraidos_em: new Date().toISOString() })),
     });
     return r;
   };
   const semCodigo = (a) => !a.linha_digitavel && !a.pix_copia_cola;
   useEffect(() => {
     if (!dados) return;
-    const pendentes = dados.impostos
-      .map((o) => dados.anexos[o.id])
+    const pendentes = guiasDosImpostos(dados)
       .filter((a) => a && 'codigos_extraidos_em' in a && !a.pago_em && !codigosEmLeitura.current.has(a.id)
         && (!a.codigos_extraidos_em || (admin && semCodigo(a))));
     if (pendentes.length === 0) return;
@@ -416,7 +431,7 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
   };
   const salvarGuiaPaga = async (anexo, paga) => {
     const trocar = (novo) => setDados((d) => ({
-      ...d, anexos: Object.fromEntries(Object.entries(d.anexos).map(([k, a]) => [k, a.id === anexo.id ? novo : a])),
+      ...d, anexos: trocarAnexo(d.anexos, anexo.id, (a) => ({ ...a, ...novo })),
     }));
     // marcar como paga na mão = baixa manual: pede a justificativa (fica no
     // histórico da tela Pagamentos)
@@ -440,7 +455,7 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
   };
   const salvarValorGuia = async (anexo, valor) => {
     const trocar = (novo) => setDados((d) => ({
-      ...d, anexos: Object.fromEntries(Object.entries(d.anexos).map(([k, a]) => [k, a.id === anexo.id ? novo : a])),
+      ...d, anexos: trocarAnexo(d.anexos, anexo.id, (a) => ({ ...a, ...novo })),
     }));
     trocar({ ...anexo, valor_guia: valor, valor_guia_extraido_em: new Date().toISOString() });
     try {
@@ -1113,10 +1128,10 @@ function LinhasArquivos({ arquivos, onBaixar }) {
   );
 }
 
-function SeloQtdArquivos({ n }) {
+function SeloQtdArquivos({ n, rotulo = 'arquivos' }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700, color: 'var(--accent)', background: 'var(--accent-dim)', borderRadius: 99, padding: '1px 7px' }}>
-      <PaperclipIcon size={10} /> {n} arquivos
+      <PaperclipIcon size={10} /> {n} {rotulo}
     </span>
   );
 }
@@ -1228,12 +1243,25 @@ function LinhaGuia({ g, onBaixar, onCopiar, editando, onSalvarValor, onMarcarPag
   const vencida = alertaVencida(g);
   const urgente = alertaUrgente(g);
   const corBorda = g.semMovimento || g.paga ? 'var(--ok)' : vencida ? 'var(--danger)' : urgente ? 'var(--warn)' : g.aguardandoGuia ? 'var(--border)' : 'var(--accent)';
+  // várias guias na obrigação: cabeçalho com o total e uma linha por guia
+  const grupo = g.guiasDetalhe || null;
+  const outrosArquivos = grupo ? (g.anexo?.arquivos || []).filter((a) => a.painel_exibicao === 'visivel') : [];
+  // linha simples: as ações da própria guia ficam na linha
+  const acoesNaLinha = !grupo;
   return (
     <Linha chave={g.id} corBorda={corBorda} titulo={g.titulo} competencia={g.competencia}
-      filhos={variosAnexos(g.anexo) && <LinhasArquivos arquivos={g.anexo.arquivos} onBaixar={onBaixar} />}
+      filhos={grupo ? (
+        <div style={{ flexBasis: '100%', width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+          {grupo.map((d) => (
+            <LinhaGuiaDetalhe key={d.id} d={d} g={g} onBaixar={onBaixar} onCopiar={onCopiar} editando={editando}
+              onSalvarValor={onSalvarValor} onMarcarPaga={onMarcarPaga} onRelerCodigos={onRelerCodigos} relendo={relendo} />
+          ))}
+          {outrosArquivos.length > 0 && <LinhasArquivos arquivos={outrosArquivos} onBaixar={onBaixar} />}
+        </div>
+      ) : variosAnexos(g.anexo) && <LinhasArquivos arquivos={g.anexo.arquivos} onBaixar={onBaixar} />}
       detalhes={(
         <>
-          {variosAnexos(g.anexo) && <SeloQtdArquivos n={g.anexo.arquivos.length} />}
+          {grupo ? <SeloQtdArquivos n={grupo.length} rotulo="guias" /> : variosAnexos(g.anexo) && <SeloQtdArquivos n={g.anexo.arquivos.length} />}
           {g.area && <span style={{ color: 'var(--text3)' }}>{g.area}</span>}
           {g.vencimento && !g.semMovimento && (
             <span style={{ color: vencida ? 'var(--danger)' : urgente ? 'var(--warn)' : 'var(--text3)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}>
@@ -1268,6 +1296,15 @@ function LinhaGuia({ g, onBaixar, onCopiar, editando, onSalvarValor, onMarcarPag
                 borderRadius: 99, padding: '4px 10px', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <ClockIcon size={11} /> Aguardando guia
             </span>
+          ) : grupo ? (
+            <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.15 }}>
+              <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--text1)', whiteSpace: 'nowrap' }}>
+                {g.valor != null ? fmt(g.valor) : g.lendo ? 'lendo guias…' : 'valor nas guias'}
+              </span>
+              <span style={{ fontSize: 10, color: 'var(--text3)', whiteSpace: 'nowrap' }}>
+                {g.paga ? `${grupo.length} guias pagas` : g.valorTotal != null && g.valorTotal !== g.valor ? `em aberto · total ${fmt(g.valorTotal)}` : `total de ${grupo.length} guias`}
+              </span>
+            </span>
           ) : editavel ? (
             <div style={{ width: 110 }} title="Valor da guia (R$)">
               <CampoNumero valor={g.anexo.valor_guia} onSalvar={(v) => onSalvarValor(g.anexo, v)}
@@ -1281,23 +1318,27 @@ function LinhaGuia({ g, onBaixar, onCopiar, editando, onSalvarValor, onMarcarPag
           {g.paga && (
             <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--ok)', background: 'var(--ok-dim)', borderRadius: 99, padding: '3px 9px', whiteSpace: 'nowrap' }}>Paga</span>
           )}
-          {g.anexo && !variosAnexos(g.anexo) && <BotaoGuia anexo={g.anexo} onBaixar={onBaixar} descricao={`Guia — ${g.titulo} ${g.competencia || ''}`.trim()} />}
+          {acoesNaLinha && g.anexo && !variosAnexos(g.anexo) && <BotaoGuia anexo={g.anexo} onBaixar={onBaixar} descricao={`Guia — ${g.titulo} ${g.competencia || ''}`.trim()} />}
           {/* pagar sem baixar a guia: código de barras e PIX copia e cola lidos da própria guia */}
-          {!g.paga && !g.semMovimento && g.anexo?.linha_digitavel && (
+          {acoesNaLinha && !g.paga && !g.semMovimento && g.anexo?.linha_digitavel && (
             <BotaoCopiar texto={g.anexo.linha_digitavel} icone={<BarcodeIcon size={13} />} label="Código de barras"
               title="Copiar a linha digitável pra colar no app do banco"
               onCopiado={() => onCopiar?.(g.anexo, `Copiou o código de barras — ${g.titulo} ${g.competencia || ''}`.trim())} />
           )}
-          {!g.paga && !g.semMovimento && g.anexo?.pix_copia_cola && (
-            <BotaoCopiar texto={g.anexo.pix_copia_cola} icone={<QrCodeIcon size={13} />} label="PIX copia e cola"
+          {acoesNaLinha && !g.paga && !g.semMovimento && g.anexo?.pix_copia_cola && (
+            <BotaoCopiar texto={g.anexo.pix_copia_cola} icone={<CopyIcon size={13} />} label="PIX copia e cola"
               title="Copiar o PIX copia e cola da guia pra colar no app do banco"
               onCopiado={() => onCopiar?.(g.anexo, `Copiou o PIX — ${g.titulo} ${g.competencia || ''}`.trim())} />
           )}
-          {g.anexo?.comprovante_path && (
+          {acoesNaLinha && !g.paga && !g.semMovimento && g.anexo?.pix_copia_cola && (
+            <BotaoQrPix pix={g.anexo.pix_copia_cola} titulo={`${g.titulo} ${g.competencia || ''}`.trim()} valor={g.valor}
+              onAberto={() => onCopiar?.(g.anexo, `Abriu o QR Code do PIX — ${g.titulo} ${g.competencia || ''}`.trim())} />
+          )}
+          {acoesNaLinha && g.anexo?.comprovante_path && (
             <BotaoGuia anexo={{ storage_path: g.anexo.comprovante_path, nome_arquivo: g.anexo.comprovante_nome || 'comprovante' }} onBaixar={onBaixar}
               label="Comprovante" descricao={`Comprovante — ${g.titulo} ${g.competencia || ''}`.trim()} />
           )}
-          {editando && g.anexo && !g.semMovimento && !g.paga && !g.anexo.linha_digitavel && !g.anexo.pix_copia_cola && onRelerCodigos && (
+          {acoesNaLinha && editando && g.anexo && !g.semMovimento && !g.paga && !g.anexo.linha_digitavel && !g.anexo.pix_copia_cola && onRelerCodigos && (
             <button type="button" onClick={() => onRelerCodigos(g.anexo)} disabled={relendo}
               title="O painel não achou o código de barras nem o PIX desta guia. Ler o PDF de novo"
               style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', background: 'var(--surface)', border: '1px dashed var(--accent)',
@@ -1305,7 +1346,7 @@ function LinhaGuia({ g, onBaixar, onCopiar, editando, onSalvarValor, onMarcarPag
               {relendo ? 'Lendo a guia…' : 'Ler códigos de novo'}
             </button>
           )}
-          {editando && g.anexo && !g.semMovimento && (
+          {acoesNaLinha && editando && g.anexo && !g.semMovimento && (
             <button type="button" onClick={() => onMarcarPaga(g.anexo, !g.paga)}
               title={g.paga ? 'Voltar a guia pra "em aberto" (remove o comprovante do painel)' : 'Marcar a guia como paga, sem comprovante'}
               style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)', background: 'var(--surface)', border: '1px dashed var(--border2)',
@@ -1315,6 +1356,123 @@ function LinhaGuia({ g, onBaixar, onCopiar, editando, onSalvarValor, onMarcarPag
           )}
         </>
       )} />
+  );
+}
+
+// Uma das guias de uma obrigação com várias (parcelas do parcelamento, guia
+// recalculada…). Colunas de largura fixa — guia · vencimento · valor — e as
+// ações (baixar, código de barras, PIX, QR Code) quebram para a linha de baixo
+// quando não cabem, em vez de estourar a linha.
+function LinhaGuiaDetalhe({ d, g, onBaixar, onCopiar, editando, onSalvarValor, onMarcarPaga, onRelerCodigos, relendo }) {
+  const a = d.anexo;
+  const vencida = !d.paga && d.dias != null && d.dias < 0;
+  const urgente = !d.paga && d.dias != null && d.dias >= 0 && d.dias <= 3;
+  const cor = d.paga ? 'var(--ok)' : vencida ? 'var(--danger)' : urgente ? 'var(--warn)' : 'var(--accent)';
+  const nome = d.parcela ? `Parcela ${d.parcela}` : d.nome;
+  const desc = `${g.titulo} — ${nome}`;
+  const editavel = editando && 'valor_guia' in a;
+  return (
+    <div className="painel-guia-detalhe" style={{ borderLeft: `3px solid ${cor}` }}>
+      <div className="pgd-nome">
+        <FileTextIcon size={14} style={{ color: 'var(--text3)', flexShrink: 0 }} />
+        <span style={{ minWidth: 0 }}>
+          <span title={d.nome} style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nome}</span>
+          {d.parcela && <span title={d.nome} style={{ display: 'block', fontSize: 10, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.nome}</span>}
+          {d.paga && d.baixaManual && (
+            <span style={{ display: 'block', fontSize: 10, color: 'var(--text2)', fontStyle: 'italic' }}>
+              Baixa manual{d.baixaJustificativa ? `: ${d.baixaJustificativa}` : ''}
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="pgd-venc" style={{ color: d.paga ? 'var(--ok)' : vencida ? 'var(--danger)' : urgente ? 'var(--warn)' : 'var(--text2)' }}>
+        {d.paga
+          ? <><CheckCircleIcon size={11} /> Paga {d.pagoEm ? new Date(d.pagoEm).toLocaleDateString('pt-BR') : ''}</>
+          : d.vencimento ? <><CalendarIcon size={11} /> {fmtData(d.vencimento)}<span style={{ fontWeight: 500 }}>· {fmtDias(d.dias)}</span></> : <span style={{ color: 'var(--text3)' }}>sem vencimento</span>}
+      </div>
+      <div className="pgd-valor">
+        {editavel ? (
+          <div style={{ width: 104 }} title="Valor da guia (R$)">
+            <CampoNumero valor={a.valor_guia} onSalvar={(v) => onSalvarValor(a, v)} placeholder="Valor (R$)" />
+          </div>
+        ) : d.valor != null ? fmt(d.valor) : <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text3)' }}>valor na guia</span>}
+      </div>
+      <div className="pgd-acoes">
+        <BotaoGuia anexo={a} onBaixar={onBaixar} label="Guia" descricao={desc} />
+        {!d.paga && a.linha_digitavel && (
+          <BotaoCopiar texto={a.linha_digitavel} icone={<BarcodeIcon size={13} />} label="Código de barras"
+            title="Copiar a linha digitável pra colar no app do banco" onCopiado={() => onCopiar?.(a, `Copiou o código de barras — ${desc}`)} />
+        )}
+        {!d.paga && a.pix_copia_cola && (
+          <BotaoCopiar texto={a.pix_copia_cola} icone={<CopyIcon size={13} />} label="PIX copia e cola"
+            title="Copiar o PIX copia e cola da guia pra colar no app do banco" onCopiado={() => onCopiar?.(a, `Copiou o PIX — ${desc}`)} />
+        )}
+        {!d.paga && a.pix_copia_cola && (
+          <BotaoQrPix pix={a.pix_copia_cola} titulo={desc} valor={d.valor} onAberto={() => onCopiar?.(a, `Abriu o QR Code do PIX — ${desc}`)} />
+        )}
+        {a.comprovante_path && (
+          <BotaoGuia anexo={{ storage_path: a.comprovante_path, nome_arquivo: a.comprovante_nome || 'comprovante' }} onBaixar={onBaixar}
+            label="Comprovante" descricao={`Comprovante — ${desc}`} />
+        )}
+        {editando && !d.paga && !a.linha_digitavel && !a.pix_copia_cola && onRelerCodigos && (
+          <button type="button" onClick={() => onRelerCodigos(a)} disabled={relendo}
+            style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', background: 'var(--surface)', border: '1px dashed var(--accent)',
+              borderRadius: 8, padding: '5px 9px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            Ler códigos de novo
+          </button>
+        )}
+        {editando && (
+          <button type="button" onClick={() => onMarcarPaga(a, !d.paga)}
+            style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)', background: 'var(--surface)', border: '1px dashed var(--border2)',
+              borderRadius: 8, padding: '5px 9px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            {d.paga ? 'Desfazer pagamento' : 'Marcar paga'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// QR Code do PIX copia e cola da guia, para pagar apontando a câmera do app
+// do banco (no computador) — gerado no navegador a partir do próprio código.
+function BotaoQrPix({ pix, titulo, valor, onAberto }) {
+  const [img, setImg] = useState(null);
+  const [aberto, setAberto] = useState(false);
+  const abrir = async () => {
+    setAberto(true);
+    onAberto?.();
+    if (!img) {
+      const QRCode = (await import('qrcode')).default;
+      setImg(await QRCode.toDataURL(pix, { width: 320, margin: 2, errorCorrectionLevel: 'M' }));
+    }
+  };
+  return (
+    <>
+      <button type="button" onClick={abrir} title="Mostrar o QR Code do PIX desta guia"
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer',
+          borderRadius: 8, padding: '5px 10px', border: '1px solid var(--accent)', color: 'var(--accent)', background: 'var(--surface)' }}>
+        <QrCodeIcon size={13} /> QR Code
+      </button>
+      {aberto && (
+        <div onClick={() => setAberto(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--surface)', borderRadius: 'var(--r-lg)', padding: 18, width: '100%', maxWidth: 340,
+            textAlign: 'center', boxShadow: 'var(--shadow-md)' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <div style={{ flex: 1, textAlign: 'left', fontSize: 13, fontWeight: 700, color: 'var(--text1)' }}>{titulo}</div>
+              <button type="button" onClick={() => setAberto(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', padding: 2 }}><XIcon size={16} /></button>
+            </div>
+            {valor != null && <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text1)', marginTop: 4, textAlign: 'left' }}>{fmt(valor)}</div>}
+            <div style={{ marginTop: 10, minHeight: 240, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {img ? <img src={img} alt="QR Code do PIX" style={{ width: 240, height: 240, imageRendering: 'pixelated' }} />
+                : <span style={{ fontSize: 12, color: 'var(--text3)' }}>Gerando QR Code…</span>}
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '8px 0 10px' }}>Abra o app do banco, escolha pagar com PIX e aponte a câmera.</div>
+            <BotaoCopiar texto={pix} icone={<CopyIcon size={13} />} label="Copiar PIX copia e cola" title="Copiar o código PIX" />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

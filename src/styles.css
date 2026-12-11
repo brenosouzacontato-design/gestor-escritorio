@@ -1099,3 +1099,31 @@ button.hoje-linha:active { background: var(--surface2); }
 .mensagens-nova { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .mensagens-modelos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 6px; }
 @media (max-width: 900px) { .mensagens-nova { grid-template-columns: 1fr; } }
+
+/* Painel do cliente — uma linha por guia quando a obrigação tem várias
+   (PainelCompartilhadoPage.jsx, LinhaGuiaDetalhe). Colunas fixas para guia,
+   vencimento e valor; as ações vão para a linha de baixo e quebram, sem
+   estourar a largura. */
+.painel-guia-detalhe {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 110px;
+  grid-template-areas: "nome venc valor" "acoes acoes acoes";
+  gap: 6px 12px;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+.painel-guia-detalhe .pgd-nome { grid-area: nome; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.painel-guia-detalhe .pgd-venc { grid-area: venc; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.painel-guia-detalhe .pgd-valor { grid-area: valor; justify-self: end; font-size: 13.5px; font-weight: 800; color: var(--text1); white-space: nowrap; }
+.painel-guia-detalhe .pgd-acoes { grid-area: acoes; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; min-width: 0; }
+@media (max-width: 560px) {
+  .painel-guia-detalhe {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "nome valor" "venc venc" "acoes acoes";
+  }
+  .painel-guia-detalhe .pgd-acoes { justify-content: flex-start; }
+}
