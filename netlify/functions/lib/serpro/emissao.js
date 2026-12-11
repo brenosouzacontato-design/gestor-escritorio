@@ -12,6 +12,7 @@ const { lerPfx } = require('../nfse/certificado')
 const { decifrar } = require('../nfse/cofre')
 const { criarCliente, PARTES_TRIAL } = require('./integraContador')
 const s = require('./servicos')
+const { ligarParcelaAoGestor } = require('./parcelaGestor')
 
 const BUCKET = 'documentos'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -161,27 +162,35 @@ const nomeArquivo = (g, cliente) =>
     .replace(/[\\:*?"<>|]+/g, '-')
 
 // Cria o documento do cliente (status confirmado, valor e vencimento preenchidos): a guia segue o
-// fluxo normal de Documentos/Entregas. Devolve o id do documento.
-async function enviarParaDocumentos(sb, id) {
-  const g = await ok(sb.from('integra_guias').select('*, clientes(id,nome)').eq('id', uuid(id)).maybeSingle())
+// fluxo normal de Documentos/Entregas. Devolve o id do documento; enviarParaDocumentosDetalhado também diz o que foi ligado
+// (parcela: parcelamento, obrigação, tarefa e avisos).
+const enviarParaDocumentos = async (sb, id) => (await enviarParaDocumentosDetalhado(sb, id)).documentoId
+
+async function enviarParaDocumentosDetalhado(sb, id) {
+  const g = await ok(sb.from('integra_guias').select('*, clientes(id,nome,cnpj)').eq('id', uuid(id)).maybeSingle())
   if (!g) throw new ErroHttp(404, 'Guia não encontrada')
-  if (g.documento_id) return g.documento_id
+  if (g.documento_id) return { documentoId: g.documento_id }
   if (g.ambiente !== 'producao') throw new ErroHttp(400, 'Guia da demonstração (dados simulados) não vai para Documentos.')
   const baixado = await sb.storage.from(BUCKET).download(g.arquivo_path)
   if (baixado.error) throw new ErroHttp(500, baixado.error.message)
   const agora = new Date().toISOString()
+  // parcela do Simples/MEI: cadastra o parcelamento, cria a tarefa e liga à obrigação (lib/serpro/parcelaGestor.js)
+  const ligacao = g.tipo === 'parcela' ? await ligarParcelaAoGestor(sb, g, g.clientes) : null
   const [doc] = await ok(sb.from('documentos').insert({
     cliente_id: g.cliente_id, nome_arquivo: nomeArquivo(g, g.clientes), storage_path: g.arquivo_path,
     tipo_mime: 'application/pdf', tamanho_bytes: (await baixado.data.arrayBuffer()).byteLength,
     tipo_documento_sugerido: g.tipo === 'parcela' ? `PARCELAMENTO ${g.sistema}` : NOME_TIPO[g.tipo],
     status: 'confirmado', confirmado_em: agora,
     valor_guia: g.total, vencimento_guia: g.validade || g.vencimento, valor_guia_extraido_em: agora,
+    ...(ligacao ? ligacao.campos : {}),
   }).select('id'))
   await ok(sb.from('integra_guias').update({ documento_id: doc.id }).eq('id', g.id))
-  return doc.id
+  if (!ligacao) return { documentoId: doc.id }
+  const { campos, ...resto } = ligacao
+  return { documentoId: doc.id, ...resto }
 }
 
 module.exports = {
   BUCKET, ErroHttp, ambiente, uuid, ok, empresa, certificado, clienteSerpro, esquecerCliente, chamar, link,
-  guardarGuia, emitirDarf, emitirDas, emitirParcela, enviarParaDocumentos, nomeArquivo,
+  guardarGuia, emitirDarf, emitirDas, emitirParcela, enviarParaDocumentos, enviarParaDocumentosDetalhado, nomeArquivo,
 }
