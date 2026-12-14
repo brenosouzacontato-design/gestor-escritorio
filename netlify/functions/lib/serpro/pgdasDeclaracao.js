@@ -1,6 +1,6 @@
 // netlify/functions/lib/serpro/pgdasDeclaracao.js
 //
-// Declaração do Simples pelo gestor: liberar empresa → simular → transmitir → PDFs e DAS.
+// Declaração do Simples pelo gestor: liberar empresa → simular → transmitir → PDFs e DAS → baixa na atividade.
 // Regras do pedido em pgdas.js; tabelas em supabase-schema-simples-declaracoes.sql.
 //
 // A transmissão recebe só o id da simulação: vai exatamente o que foi conferido na tela, com os
@@ -86,7 +86,24 @@ async function retirar(sb, { cliente_id }) {
 
 async function listar(sb, { cliente_id }) {
   const { cliente } = await liberada(sb, cliente_id)
-  return { declaracoes: await ok(sb.from('simples_declaracoes').select(COLUNAS).eq('cliente_id', cliente.id).order('criado_em', { ascending: false }).limit(40)) }
+  const lista = await ok(sb.from('simples_declaracoes').select(COLUNAS).eq('cliente_id', cliente.id).order('criado_em', { ascending: false }).limit(40))
+  // situação da atividade PGDAS do mês e se os documentos já estão nela (lido na hora: alguém pode ter mexido no Fechamento)
+  const entregues = lista.filter((d) => d.status === 'transmitida')
+  if (!entregues.length) return { declaracoes: lista }
+  const ids = entregues.flatMap((d) => Object.values(d.documentos || {}))
+  const [obrigacoes, docs] = await Promise.all([
+    atividadesPgdas(sb, cliente.id, [...new Set(entregues.map((d) => periodoBr(d.pa)))]),
+    ids.length ? ok(sb.from('documentos').select('id, obrigacao_id').in('id', ids)) : [],
+  ])
+  return {
+    declaracoes: lista.map((d) => {
+      if (d.status !== 'transmitida') return d
+      const doMes = obrigacoes.filter((o) => o.competencia === periodoBr(d.pa))
+      const meus = docs.filter((x) => Object.values(d.documentos || {}).includes(x.id))
+      const prontos = Object.keys(d.arquivos || {}).length + (d.guia_id ? 1 : 0)
+      return { ...d, atividade: doMes.length === 1 ? doMes[0] : null, anexada: prontos > 0 && meus.length >= prontos && meus.every((x) => x.obrigacao_id) }
+    }),
+  }
 }
 
 // ---------------------------------------------------------------- simular
@@ -227,10 +244,69 @@ async function enviarDocumentos(sb, { id }) {
   return { declaracao }
 }
 
+// ---------------------------------------------------------------- atividade do mês (PGDAS)
+// Obrigações PGDAS das competências; o recálculo é outra atividade
+async function atividadesPgdas(sb, clienteId, competencias) {
+  const lista = await ok(sb.from('obrigacoes').select('id, titulo, tipo, status, competencia').eq('cliente_id', clienteId).in('competencia', competencias))
+  return lista.filter((o) => { const t = `${o.titulo || ''} ${o.tipo || ''}`; return /PGDAS/i.test(t) && !/rec[aá]lculo/i.test(t) })
+}
+
+const hoje = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) // Brasília
+const DAS_MINIMO = 10 // abaixo disso a Receita não emite o DAS (MSG_ISN_066)
+
+// Anexa declaração, recibo e DAS na atividade PGDAS do mês e dá baixa nela.
+// Só baixa com tudo pronto: faltando algum PDF, anexa o que tem, deixa aberta e avisa.
+async function baixar(sb, { id }, quem) {
+  let d = await linha(sb, id)
+  if (d.status !== 'transmitida') throw new ErroHttp(400, 'Essa declaração ainda não foi transmitida.')
+  if (d.ambiente !== 'producao') throw new ErroHttp(400, 'Declaração da demonstração (dados simulados) não dá baixa em atividade.')
+  const avisos = []
+  const faltaPdf = () => !(d.arquivos || {}).declaracao || !(d.arquivos || {}).recibo
+  if (faltaPdf()) {
+    try { d = { ...d, ...(await buscarPdfs(sb, d, await em.empresa(sb, d.cliente_id))) } } catch (e) { avisos.push(`PDFs não vieram da Receita: ${e.message}`) }
+  }
+  d = { ...d, ...(await enviarDocumentos(sb, { id })).declaracao }
+
+  const competencia = periodoBr(d.pa)
+  const achadas = await atividadesPgdas(sb, d.cliente_id, [competencia])
+  if (achadas.length !== 1) {
+    avisos.push(`${achadas.length ? 'Há mais de uma atividade' : 'Não há atividade'} PGDAS em ${competencia}: os arquivos ficaram em Documentos, sem baixa.`)
+    return { declaracao: d, atividade: null, baixada: false, avisos }
+  }
+  const [o] = achadas
+
+  // no painel do cliente aparecem só as guias, como nas guias que chegam do OneFlow por e-mail
+  const docs = Object.entries(d.documentos || {})
+  for (const [exibicao, tipos] of [['guia', ['das', 'darf_maed']], ['oculto', ['declaracao', 'recibo', 'maed']]]) {
+    const ids = docs.filter(([t]) => tipos.includes(t)).map(([, x]) => x)
+    if (ids.length) await ok(sb.from('documentos').update({ obrigacao_id: o.id, painel_exibicao: exibicao }).in('id', ids).is('obrigacao_id', null))
+  }
+
+  if (faltaPdf()) avisos.push('Falta o PDF da declaração ou do recibo: a atividade continua aberta.')
+  const semDas = !d.guia_id && (d.total === null || Number(d.total) >= DAS_MINIMO)
+  if (semDas) avisos.push('Falta gerar o DAS: a atividade continua aberta.')
+  if (o.status === 'nao_aplica') avisos.push('A atividade está marcada como "não se aplica" e não foi alterada.')
+  if (faltaPdf() || semDas || o.status === 'nao_aplica') return { declaracao: d, atividade: o, baixada: false, avisos }
+
+  const jaBaixada = o.status === 'concluido'
+  if (!jaBaixada) {
+    const data = hoje()
+    await ok(sb.from('etapas_obrigacao').update({ status: 'concluido', data_conclusao: data, responsavel: quem }).eq('obrigacao_id', o.id).neq('status', 'concluido'))
+    await ok(sb.from('obrigacoes').update({ status: 'concluido', data_conclusao: data, updated_at: new Date().toISOString() }).eq('id', o.id))
+  }
+  // o histórico não derruba a baixa
+  await sb.from('historico_obrigacao').insert({
+    obrigacao_id: o.id, autor: quem,
+    descricao: `${jaBaixada ? 'Documentos anexados' : 'Baixa'} pela declaração do Simples nº ${d.numero_declaracao} (Integra Contador)`,
+  }).then(() => null, () => null)
+  return { declaracao: d, atividade: { ...o, status: 'concluido' }, baixada: true, avisos }
+}
+
 const ACOES = {
   pgdas_empresas: empresas, pgdas_liberar: liberar, pgdas_retirar: retirar, pgdas_listar: listar,
   pgdas_simular: simular, pgdas_transmitir: transmitir, pgdas_conferir: conferir, pgdas_pdfs: pdfs,
   pgdas_buscar: buscar, pgdas_das: das, pgdas_arquivo: arquivo, pgdas_enviar_documentos: enviarDocumentos,
+  pgdas_baixar: baixar,
 }
 
 module.exports = { ACOES }

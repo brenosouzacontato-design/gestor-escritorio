@@ -90,17 +90,19 @@ test('respostas: transmissão, índice e tipo de erro', () => {
 
 // ---------------------------------------------------------------- fluxo, com banco e SERPRO de mentira
 function bancoFalso() {
-  const t = { simples_empresas: [{ cliente_id: 'c', regime: 'competencia' }], simples_declaracoes: [], documentos: [] }
+  const t = { simples_empresas: [{ cliente_id: 'c', regime: 'competencia' }], simples_declaracoes: [], documentos: [], integra_guias: [], obrigacoes: [], etapas_obrigacao: [], historico_obrigacao: [] }
   let n = 0
   const from = (nome) => {
     const filtros = []; let op = 'select'; let corpo
-    const casa = () => t[nome].filter((l) => filtros.every(([c, v]) => l[c] === v))
+    const casa = () => t[nome].filter((l) => filtros.every((f) => f(l)))
     const rodar = () => {
       if (op === 'insert') { const l = { id: `d${++n}`, status: 'simulada', arquivos: {}, documentos: {}, ...corpo }; t[nome].push(l); return [{ ...l }] }
       const ls = casa(); if (op === 'update') ls.forEach((l) => Object.assign(l, corpo)); return ls.map((l) => ({ ...l }))
     }
     const q = {
-      select: () => q, order: () => q, limit: () => q, eq: (c, v) => { filtros.push([c, v]); return q },
+      select: () => q, order: () => q, limit: () => q, eq: (c, v) => { filtros.push((l) => l[c] === v); return q },
+      neq: (c, v) => { filtros.push((l) => l[c] !== v); return q }, in: (c, v) => { filtros.push((l) => v.includes(l[c])); return q },
+      is: (c, v) => { filtros.push((l) => (l[c] ?? null) === v); return q },
       insert: (v) => { op = 'insert'; corpo = v; return q }, update: (v) => { op = 'update'; corpo = v; return q },
       maybeSingle: async () => ({ data: rodar()[0] || null, error: null }),
       then: (a, b) => Promise.resolve({ data: rodar(), error: null }).then(a, b),
@@ -170,6 +172,41 @@ test('fluxo: recusa volta para simulada; sem resposta fica incerta até conferir
     const c = await x.ACOES.pgdas_conferir(x.sb, { id: ID })
     assert.deepStrictEqual([c.entregue, c.declaracao.status, c.declaracao.numero_declaracao, Object.keys(c.declaracao.arquivos).length], [true, 'transmitida', '77', 2])
   } finally { x.desfazer() }
+})
+
+test('baixa: anexa na atividade PGDAS do mês e só conclui com tudo pronto', async () => {
+  const x = preparar(() => ({}))
+  const enviarOriginal = em.enviarParaDocumentos
+  const { t } = x.sb
+  em.enviarParaDocumentos = async () => { t.documentos.push({ id: 'doc-das' }); return 'doc-das' }
+  t.simples_declaracoes = [{ id: ID, cliente_id: 'c', pa: 202611, status: 'transmitida', ambiente: 'producao', total: '681.11', numero_declaracao: '9', arquivos: { declaracao: 'a', recibo: 'b' }, documentos: {}, guia_id: null }]
+  t.obrigacoes = [
+    { id: 'o1', cliente_id: 'c', titulo: 'PGDAS', tipo: 'PGDAS', competencia: '11/2026', status: 'pendente' },
+    { id: 'o2', cliente_id: 'c', titulo: 'RECALCULO PGDAS', tipo: 'RECALCULO PGDAS', competencia: '11/2026', status: 'pendente' },
+    { id: 'o3', cliente_id: 'c', titulo: 'PGDAS', tipo: 'PGDAS', competencia: '10/2026', status: 'pendente' },
+  ]
+  t.etapas_obrigacao = [{ id: 'e1', obrigacao_id: 'o1', status: 'em_andamento' }, { id: 'e3', obrigacao_id: 'o3', status: 'em_andamento' }]
+  try {
+    const sem = await x.ACOES.pgdas_baixar(x.sb, { id: ID }, 'eu')
+    assert.deepStrictEqual([sem.baixada, t.obrigacoes[0].status, t.documentos.length], [false, 'pendente', 2])
+    assert.match(sem.avisos.join(), /Falta gerar o DAS/)
+
+    t.simples_declaracoes[0].guia_id = 'g'
+    const r = await x.ACOES.pgdas_baixar(x.sb, { id: ID }, 'eu')
+    assert.deepStrictEqual([r.baixada, r.avisos], [true, []])
+    assert.deepStrictEqual(t.obrigacoes.map((o) => o.status), ['concluido', 'pendente', 'pendente'])
+    assert.deepStrictEqual(t.etapas_obrigacao.map((e) => e.status), ['concluido', 'em_andamento'])
+    assert.deepStrictEqual(t.documentos.map((d) => [d.obrigacao_id, d.painel_exibicao]), [['o1', 'oculto'], ['o1', 'oculto'], ['o1', 'guia']])
+
+    const [l] = (await x.ACOES.pgdas_listar(x.sb, { cliente_id: 'c' })).declaracoes
+    assert.deepStrictEqual([l.anexada, l.atividade.id, l.atividade.status], [true, 'o1', 'concluido'])
+    await x.ACOES.pgdas_baixar(x.sb, { id: ID }, 'eu') // repetir não duplica
+    assert.strictEqual(t.documentos.length, 3)
+
+    t.obrigacoes = []
+    const nada = await x.ACOES.pgdas_baixar(x.sb, { id: ID }, 'eu')
+    assert.deepStrictEqual([nada.baixada, nada.avisos.length], [false, 1])
+  } finally { em.enviarParaDocumentos = enviarOriginal; x.desfazer() }
 })
 
 test('empresa fora da lista é recusada pelo servidor', async () => {

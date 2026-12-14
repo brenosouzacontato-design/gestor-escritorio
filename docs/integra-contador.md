@@ -52,6 +52,10 @@ A procuração da empresa precisa do serviço "PGDAS-D - a partir de 01/2018" (0
    R$ 0,01 diferente, ela recusa.
 5. Os PDFs ficam na lista e o DAS é gerado em seguida. **Enviar para Documentos** publica no cliente.
 
+6. **Anexar e dar baixa** (opção marcada na conferência, ou botão na lista): liga declaração, recibo e DAS à
+   atividade PGDAS da competência e conclui a atividade. No painel do cliente aparece só o DAS. Faltando o DAS
+   ou um PDF, anexa o que tem e deixa a atividade aberta.
+
 **Sem resposta**: o envio saiu e a resposta não voltou, então a declaração pode ter sido entregue. A
 transmissão do período fica travada até "Conferir na Receita".
 
