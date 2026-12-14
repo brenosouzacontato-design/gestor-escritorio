@@ -22,6 +22,13 @@ export function dozeAnteriores(periodo) {
   return Array.from({ length: 12 }, (_, i) => { const x = indice - 12 + i; return Math.floor(x / 12) * 100 + (x % 12) + 1 })
 }
 
+// A partir de 11/2026 a Receita pede também a folha do próprio mês. → AAAAMM ou null
+export function mesDaFolha(periodo) {
+  const m = String(periodo).match(/^(0[1-9]|1[0-2])\/(\d{4})$/)
+  const pa = m ? Number(m[2] + m[1]) : 0
+  return pa >= 202611 ? pa : null
+}
+
 export const somaSegregada = (estabelecimentos) =>
   estabelecimentos.reduce((s, e) => s + e.atividades.reduce((a, at) => a + at.parcelas.reduce((p, x) => p + centavos(x.valor), 0), 0), 0) / 100
 

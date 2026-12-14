@@ -3,7 +3,7 @@ import { PlusIcon, Trash2Icon, CalculatorIcon, SendIcon, FileDownIcon, AlertTria
 import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import { chamarIntegra as chamar } from './integraApi'
-import { digitos, centavos, lerDinheiro, mostrarDinheiro, parcelaVazia, atividadeVazia, dozeAnteriores, somaSegregada, doModelo, acompanharTotal, temProporcao, dividirPelaProporcao } from './pgdasForm'
+import { digitos, centavos, lerDinheiro, mostrarDinheiro, parcelaVazia, atividadeVazia, dozeAnteriores, mesDaFolha, somaSegregada, doModelo, acompanharTotal, temProporcao, dividirPelaProporcao } from './pgdasForm'
 
 // Declaração do Simples (PGDAS-D) pelo Integra Contador, só para as empresas liberadas:
 // faturamento → segregação → simulação na Receita → transmissão → PDFs e DAS.
@@ -94,6 +94,7 @@ function Formulario({ empresa, catalogo, onSimulada }) {
 
   const regimeCaixa = empresa.regime === 'caixa'
   const meses = dozeAnteriores(periodo)
+  const paFolha = mesDaFolha(periodo)
   const soma = somaSegregada(ests)
   const falta = centavos(fat) - centavos(soma)
   const mudarEst = (i, atividades) => setEsts((l) => trocar(l, i, { ...l[i], atividades }))
@@ -114,7 +115,7 @@ function Formulario({ empresa, catalogo, onSimulada }) {
         periodo, faturamento: fat,
         competencia_interno: regimeCaixa ? comp.interno : undefined, competencia_externo: regimeCaixa ? comp.externo : undefined,
         estabelecimentos: fat === 0 ? ests.map((e) => ({ ...e, atividades: [] })) : ests,
-        folhas: meses.map((pa) => ({ pa, valor: folhas[pa] ?? null })),
+        folhas: [...meses, ...(paFolha ? [paFolha] : [])].map((pa) => ({ pa, valor: folhas[pa] ?? null })),
         receitas_anteriores: meses.map((pa) => ({ pa, interno: receitas[pa]?.interno ?? null, externo: receitas[pa]?.externo ?? null })),
       }
       onSimulada(await chamar('pgdas_simular', { cliente_id: empresa.cliente_id, form }))
@@ -127,6 +128,9 @@ function Formulario({ empresa, catalogo, onSimulada }) {
         <label><span style={rotulo}>Período de apuração (MM/AAAA)</span><input style={campo} value={periodo} onChange={(e) => setPeriodo(e.target.value)} /></label>
         <label><span style={rotulo}>{regimeCaixa ? 'Receita recebida no mês (caixa)' : 'Faturamento do mês'}</span>
           <Dinheiro valor={fat} onChange={(v) => { setFat(v); setEsts((l) => acompanharTotal(l, v)) }} /></label>
+        {paFolha && <label><span style={rotulo}>Folha de salários de {paBr(paFolha)}</span>
+          <Dinheiro vazio="em branco" valor={folhas[paFolha] ?? null} onChange={(v) => setFolhas((f) => ({ ...f, [paFolha]: v }))} />
+          <span style={nota}>A Receita exige desde 11/2026. Sem folha: digite 0,00.</span></label>}
         {regimeCaixa && <>
           <label><span style={rotulo}>Receita por competência, mercado interno</span><Dinheiro valor={comp.interno} onChange={(interno) => setComp((c) => ({ ...c, interno }))} /></label>
           <label><span style={rotulo}>Receita por competência, exterior</span><Dinheiro valor={comp.externo} onChange={(externo) => setComp((c) => ({ ...c, externo }))} /></label>
@@ -159,7 +163,7 @@ function Formulario({ empresa, catalogo, onSimulada }) {
 
       <details style={{ marginTop: 14 }}>
         <summary style={{ fontSize: 13, cursor: 'pointer' }}>Folha de salários dos 12 meses anteriores</summary>
-        <div style={{ ...nota, margin: '6px 0' }}>A Receita exige nas atividades com fator r e a partir de 11/2026. Mês em branco não é enviado; se não houve folha, digite 0,00.</div>
+        <div style={{ ...nota, margin: '6px 0' }}>Para atividades com fator r. Preencha só os meses que a Receita pedir: em branco, vale a folha que ela já tem. O que for digitado, inclusive 0,00, substitui.</div>
         <div style={grade}>{meses.map((pa) => <label key={pa}><span style={rotulo}>{paBr(pa)}</span><Dinheiro vazio="em branco" valor={folhas[pa] ?? null} onChange={(v) => setFolhas((f) => ({ ...f, [pa]: v }))} /></label>)}</div>
       </details>
       <details style={{ marginTop: 10 }}>

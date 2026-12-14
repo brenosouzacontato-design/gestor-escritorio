@@ -111,6 +111,10 @@ function dozeAnteriores(pa) {
   return Array.from({ length: 12 }, (_, i) => { const x = indice - 12 + i; return Math.floor(x / 12) * 100 + (x % 12) + 1 })
 }
 
+// A partir de 11/2026 a Receita pede também a folha do próprio mês declarado (MSG_ISN_029 e 071)
+const PA_FOLHA_DO_MES = 202611
+const mesesFolha = (pa) => (pa >= PA_FOLHA_DO_MES ? [...dozeAnteriores(pa), pa] : dozeAnteriores(pa))
+
 function montarParcela(p, at, onde) {
   const valor = centavos(p.valor, onde)
   if (valor === 0) throw erro(`${onde}: informe um valor maior que zero ou retire a linha`)
@@ -136,9 +140,9 @@ function montarParcela(p, at, onde) {
   return { valor, r }
 }
 
-// Lista de meses digitados → só os preenchidos, sem mês repetido nem fora dos 12 anteriores
-function meses(lista, pa, nome, campos) {
-  const validos = new Set(dozeAnteriores(pa))
+// Lista de meses digitados → só os preenchidos, sem mês repetido nem fora dos aceitos
+function meses(lista, aceitos, nome, campos) {
+  const validos = new Set(aceitos)
   const vistos = new Set()
   return (Array.isArray(lista) ? lista : []).filter((x) => campos.some((c) => !vazio(x[c]))).map((x) => {
     const m = Number(x.pa)
@@ -188,12 +192,15 @@ function montarDeclaracao(form, { cnpj, regime = 'competencia', tipo = 1, agora 
   const caixa = regime === 'caixa'
   const compInterno = caixa ? centavos(f.competencia_interno, 'Receita de competência (mercado interno)') : interno
   const compExterno = caixa ? centavos(vazio(f.competencia_externo) ? 0 : f.competencia_externo, 'Receita de competência (exterior)') : externo
-  const folhas = meses(f.folhas, pa, 'Folha de salários', ['valor'])
-  const receitas = meses(f.receitas_anteriores, pa, 'Receita bruta anterior', ['interno', 'externo'])
+  const folhas = meses(f.folhas, mesesFolha(pa), 'Folha de salários', ['valor'])
+  const receitas = meses(f.receitas_anteriores, dozeAnteriores(pa), 'Receita bruta anterior', ['interno', 'externo'])
 
   const avisos = []
-  if (folhas.length < 12 && (fatorR || pa >= 202611)) {
-    avisos.push('Folha de salários: há meses em branco, que não são enviados. A Receita exige a folha nas atividades com fator r e a partir de 11/2026; se não houve folha, digite 0,00.')
+  if (pa >= PA_FOLHA_DO_MES && !folhas.some((x) => x.pa === pa)) {
+    avisos.push('A folha de salários do mês declarado ficou em branco e não foi enviada. Se não houve folha, digite 0,00.')
+  }
+  if (fatorR && folhas.filter((x) => x.pa !== pa).length < 12) {
+    avisos.push('Fator r: nos meses anteriores deixados em branco, vale a folha que a Receita já tem de declarações passadas.')
   }
   return {
     pa, faturamento: reais(total), avisos,
@@ -259,7 +266,7 @@ function resultadoDeclaracao(dados) {
 // CONSULTIMADECREC14 e CONSDECREC15
 function resultadoConsulta(dados) {
   const d = primeiro(dados)
-  if (!d.numeroDeclaracao) throw new ErroIntegra('O SERPRO não devolveu a declaração.')
+  if (!d.numeroDeclaracao) throw new ErroIntegra('A Receita não tem declaração entregue para esse período.', { status: 404 })
   const m = d.maed || {}
   return {
     numero: String(d.numeroDeclaracao),
@@ -281,6 +288,6 @@ const semDeclaracao = (e) => /MSG_ISN_027/.test(JSON.stringify([e.message, e.men
 const recusaClara = (e) => e.status >= 400 && e.status < 500 && e.status !== 408
 
 module.exports = {
-  SERVICOS_PGDAS, TRIBUTOS, ATIVIDADES, periodoApuracao, dozeAnteriores, montarDeclaracao, paraTransmitir, modeloDe,
+  SERVICOS_PGDAS, TRIBUTOS, ATIVIDADES, periodoApuracao, dozeAnteriores, mesesFolha, montarDeclaracao, paraTransmitir, modeloDe,
   resultadoDeclaracao, resultadoConsulta, ultimaDoIndice, semDeclaracao, recusaClara,
 }
