@@ -3,6 +3,7 @@ import { PaperclipIcon, CameraIcon, UploadCloudIcon, CheckCircle2Icon, Loader2Ic
 import { definirDocumentoPainel } from '../painel/painelApi'
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
+import { travarOutraEmpresa } from '../../lib/travaEmpresa'
 import OpcoesCandidatos from '../../components/OpcoesCandidatos'
 import NovaTarefaModal from '../../components/NovaTarefaModal'
 import {
@@ -92,24 +93,27 @@ export default function DocumentosPage({ arquivosIniciais = null, onArquivosInic
     let confirmados = 0
     let comBaixa = 0
     const falhas = []
+    const bloqueados = new Set() // documento de outra empresa: continua na fila para corrigir
     for (const it of prontosParaConfirmar) {
       try {
+        const avisoEmpresa = await travarOutraEmpresa(it.arquivo, it.clienteId || null)
         const candidato = it.candidatoId ? candidatos.find((c) => c.id === it.candidatoId) : null
         const doc = await criarDocumento({
           nomeArquivo: it.arquivo.name,
           storagePath: it.storagePath,
           tipoMime: it.arquivo.type,
           tamanhoBytes: it.arquivo.size,
-          sugestao: it.sugestao,
+          sugestao: avisoEmpresa ? { ...it.sugestao, observacao: avisoEmpresa } : it.sugestao,
         })
-        await confirmarDocumento(doc.id, { clienteId: it.clienteId || null, candidato })
+        await confirmarDocumento(doc.id, { clienteId: it.clienteId || null, candidato, conferido: true })
         confirmados++
         if (candidato) comBaixa++
       } catch (e) {
+        if (e.outraEmpresa) bloqueados.add(it.id)
         falhas.push(`${it.arquivo.name}: ${e.message}`)
       }
     }
-    setItens((prev) => prev.filter((it) => !prontosParaConfirmar.some((p) => p.id === it.id)))
+    setItens((prev) => prev.filter((it) => bloqueados.has(it.id) || !prontosParaConfirmar.some((p) => p.id === it.id)))
     await Promise.all([fetchObrigacoes(), fetchTarefas(), listarCandidatos().then(setCandidatos)])
     setConfirmando(false)
     show?.(

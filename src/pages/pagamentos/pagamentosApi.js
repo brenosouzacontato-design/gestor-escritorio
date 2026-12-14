@@ -5,6 +5,7 @@
 // netlify/functions/lib/comprovantePagamento.js) ou na mão, com
 // justificativa. Schema: supabase-schema-comprovantes-pagamento.sql.
 import { supabase } from '../../lib/supabase';
+import { travarOutraEmpresa } from '../../lib/travaEmpresa';
 
 const BUCKET = 'documentos';
 
@@ -173,6 +174,9 @@ export async function darBaixaManual({ guiaId, dataPagamento, valorPago, justifi
   if (!justificativa?.trim()) throw new Error('Informe a justificativa da baixa manual.');
   let comprovante = {};
   if (arquivo) {
+    const { data: guia, error: errGuia } = await supabase.from('documentos').select('cliente_id, obrigacoes(cliente_id)').eq('id', guiaId).single();
+    if (errGuia) throw errGuia;
+    await travarOutraEmpresa(arquivo, guia.obrigacoes?.cliente_id || guia.cliente_id);
     const ext = arquivo.name.includes('.') ? arquivo.name.split('.').pop() : 'pdf';
     const path = `${crypto.randomUUID()}.${ext}`;
     const { error: errUpload } = await supabase.storage.from(BUCKET).upload(path, arquivo, { contentType: arquivo.type || 'application/pdf' });

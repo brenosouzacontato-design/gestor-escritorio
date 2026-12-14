@@ -4,6 +4,7 @@
 // tarefa de renovação saem do lembretes-cron (netlify/functions/lib/licencas.js).
 import { supabase } from '../../lib/supabase';
 import { uploadArquivo } from '../documentos/documentosApi';
+import { travarOutraEmpresa } from '../../lib/travaEmpresa';
 
 export const TIPOS = {
   funcionamento: {
@@ -159,6 +160,7 @@ export async function excluirLicenca(id) {
 }
 
 export async function anexarDocumentoLicenca({ clienteId, licencaId, arquivo }) {
+  const avisoEmpresa = await travarOutraEmpresa(arquivo, clienteId);
   const storagePath = await uploadArquivo(arquivo);
   const { data, error } = await supabase.from('documentos').insert({
     cliente_id: clienteId,
@@ -168,6 +170,7 @@ export async function anexarDocumentoLicenca({ clienteId, licencaId, arquivo }) 
     tipo_mime: arquivo.type || null,
     tamanho_bytes: arquivo.size,
     tipo_documento_sugerido: 'Licença / alvará',
+    observacao_ia: avisoEmpresa,
     status: 'confirmado',
     confirmado_em: new Date().toISOString(),
   }).select('id, licenca_id, nome_arquivo, storage_path, tamanho_bytes, created_at').single();

@@ -7,6 +7,7 @@
 // escritório em netlify/functions/entregas-enviar.js; colunas em
 // supabase-schema-central-entregas.sql.
 import { supabase, cabecalhosFunctions } from '../../lib/supabase'
+import { travarEntrega } from '../../lib/travaEmpresa'
 
 // "10/2026" → ['2026-11-01', '2026-12-01'] (mês seguinte à competência)
 function mesDeEntrega(competencia) {
@@ -114,6 +115,7 @@ export function situacaoGuia(d) {
 
 // incluirPrint: guia de parcelamento manda também o print da tabela de parcelas
 export async function enviarGuia(documentoId, destino = null, { incluirPrint = false } = {}) {
+  await travarEntrega(documentoId)
   const resp = await fetch('/.netlify/functions/entregas-enviar', {
     method: 'POST', headers: await cabecalhosFunctions(), body: JSON.stringify({ documentoId, destino, incluirPrint }),
   })

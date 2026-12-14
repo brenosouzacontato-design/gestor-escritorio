@@ -8,6 +8,7 @@
 import { supabase, tokenPainelAtivo, cabecalhosFunctions, rpcAusente } from '../../lib/supabase';
 import { concluirEtapa } from '../andamento/andamentoApi';
 import { perguntarAvisoPainel } from '../../lib/avisoPainelFila';
+import { travarOutraEmpresa, travarDocumentoSalvo } from '../../lib/travaEmpresa';
 
 const BUCKET = 'documentos';
 
@@ -157,6 +158,7 @@ export async function listarDocumentosPorCliente(clienteId) {
 // documento já confirmado e vinculado. alvo = { tipo: 'obrigacao' | 'tarefa', id }.
 // darBaixa marca a obrigação como concluída / a tarefa como feita.
 export async function anexarDocumentoAoItem({ clienteId, alvo, arquivo, darBaixa = false }) {
+  const avisoEmpresa = await travarOutraEmpresa(arquivo, clienteId);
   const storagePath = await uploadArquivo(arquivo);
   const agora = new Date().toISOString();
   const { data, error } = await supabase.from('documentos').insert({
@@ -167,6 +169,7 @@ export async function anexarDocumentoAoItem({ clienteId, alvo, arquivo, darBaixa
     tamanho_bytes: arquivo.size,
     obrigacao_id: alvo.tipo === 'obrigacao' ? alvo.id : null,
     tarefa_id: alvo.tipo === 'tarefa' ? alvo.id : null,
+    observacao_ia: avisoEmpresa,
     status: 'confirmado',
     confirmado_em: agora,
   }).select().single();
@@ -246,6 +249,10 @@ export async function pagarGuiaComComprovante(documentoId, guiaId) {
   const { data: doc, error: errDoc } = await supabase
     .from('documentos').select('storage_path, nome_arquivo').eq('id', documentoId).single();
   if (errDoc) throw errDoc;
+  const { data: guia, error: errBuscaGuia } = await supabase
+    .from('documentos').select('cliente_id, obrigacoes(cliente_id)').eq('id', guiaId).single();
+  if (errBuscaGuia) throw errBuscaGuia;
+  await travarDocumentoSalvo(documentoId, guia.obrigacoes?.cliente_id || guia.cliente_id);
 
   const { error: errGuia } = await supabase
     .from('documentos')
@@ -472,15 +479,17 @@ export async function reatribuirDocumento(documentoId, candidatoNovo) {
     .single();
   if (errBusca) throw errBusca;
   await desfazerBaixa(doc);
-  await confirmarDocumento(documentoId, { clienteId: doc.cliente_id, candidato: candidatoNovo });
+  await confirmarDocumento(documentoId, { clienteId: doc.cliente_id, candidato: candidatoNovo, conferido: true });
 }
 
 // Aplica de fato a baixa (etapa ou tarefa, conforme o candidato escolhido —
 // sugerido pela IA ou trocado manualmente pelo usuário na revisão) e marca
 // o documento como confirmado. candidato pode vir null (usuário decidiu que
 // não há correspondência — o documento só fica arquivado, sem dar baixa em
-// nada).
-export async function confirmarDocumento(documentoId, { clienteId, candidato }) {
+// nada). conferido: quem chamou já passou o arquivo pela trava de empresa
+// (lib/travaEmpresa.js), ou a empresa do documento não está mudando.
+export async function confirmarDocumento(documentoId, { clienteId, candidato, conferido = false }) {
+  const observacao = conferido ? null : await travarDocumentoSalvo(documentoId, clienteId);
   const agora = new Date().toISOString();
 
   if (candidato?.tipo === 'etapa') {
@@ -506,6 +515,7 @@ export async function confirmarDocumento(documentoId, { clienteId, candidato }) 
       obrigacao_id: candidato?.tipo === 'etapa' ? candidato.obrigacaoId ?? null : null,
       etapa_obrigacao_id: candidato?.tipo === 'etapa' ? candidato.id : null,
       tarefa_id: candidato?.tipo === 'tarefa' ? candidato.id : null,
+      ...(observacao ? { observacao_ia: observacao } : {}),
       status: 'confirmado',
       confirmado_em: agora,
     })
@@ -519,6 +529,7 @@ export async function confirmarDocumento(documentoId, { clienteId, candidato }) 
 // obrigação (aparece nos anexos dela) sem concluir nada — para relatórios que
 // não dão baixa, ou que o importador do OneFlow não conseguiu ligar sozinho.
 export async function vincularDocumentoAObrigacao(documentoId, { clienteId, obrigacaoId }) {
+  const observacao = await travarDocumentoSalvo(documentoId, clienteId);
   const { error } = await supabase
     .from('documentos')
     .update({
@@ -526,6 +537,7 @@ export async function vincularDocumentoAObrigacao(documentoId, { clienteId, obri
       obrigacao_id: obrigacaoId,
       etapa_obrigacao_id: null,
       tarefa_id: null,
+      ...(observacao ? { observacao_ia: observacao } : {}),
       status: 'confirmado',
       confirmado_em: new Date().toISOString(),
     })

@@ -102,7 +102,7 @@ export function useTrabalhoCarteira(token, competencia) {
       ? mudarStatusObrigacaoCarteira(token, item.id, item.concluido ? 'pendente' : 'concluido')
       : concluirTarefaCarteira(token, item.id, !item.concluido))),
     criarTarefa: async (tarefa) => { await criarTarefaCarteira(token, tarefa); await recarregar(); },
-    anexar: async (item, arquivo, opcoes) => { await anexarArquivoCarteira(token, { tipo: item.tipo, id: item.id }, arquivo, opcoes); await recarregar(); },
+    anexar: async (item, arquivo, opcoes) => { await anexarArquivoCarteira(token, { tipo: item.tipo, id: item.id }, arquivo, { ...opcoes, clienteId: item.clienteId, empresas: dados?.empresas || [] }); await recarregar(); },
     abrirAnexo: (anexo) => abrirAnexoCarteira(token, anexo.id).catch((e) => window.alert(e.message)),
     salvarObservacao: async (item, texto) => { await salvarObservacaoCarteira(token, { tipo: item.tipo, id: item.id }, texto); await recarregar(); },
   };

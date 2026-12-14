@@ -3,6 +3,7 @@
 // Tabela carteira_links + RPC carteira_painel: supabase-schema-painel-carteira.sql.
 import { supabase } from '../../lib/supabase';
 import { urlPublica } from '../../lib/linksPublicos';
+import { travarOutraEmpresa } from '../../lib/travaEmpresa';
 
 export const SEM_SQL_CARTEIRA = 'O link da carteira precisa do script supabase-schema-painel-carteira.sql rodado no Supabase.';
 
@@ -68,8 +69,10 @@ export const salvarObservacaoCarteira = (token, alvo, texto) => chamarCarteira(t
 
 // alvo = { tipo: 'obrigacao' | 'tarefa', id }. O arquivo vai direto pro
 // Storage por uma URL de upload assinada que a function gera — o navegador
-// não tem permissão de escrita no bucket.
-export async function anexarArquivoCarteira(token, alvo, arquivo, { darBaixa = false } = {}) {
+// não tem permissão de escrita no bucket. clienteId + empresas (as da carteira, as
+// únicas que o link enxerga): trava de documento de outra empresa.
+export async function anexarArquivoCarteira(token, alvo, arquivo, { darBaixa = false, clienteId = null, empresas = [] } = {}) {
+  await travarOutraEmpresa(arquivo, clienteId, { clientes: empresas });
   const dados = { alvo, nomeArquivo: arquivo.name, tipoMime: arquivo.type || null, tamanho: arquivo.size };
   const { path, token: tokenUpload } = await chamarCarteira(token, 'url_upload', dados);
   const { error } = await supabase.storage.from('documentos').uploadToSignedUrl(path, tokenUpload, arquivo, {
