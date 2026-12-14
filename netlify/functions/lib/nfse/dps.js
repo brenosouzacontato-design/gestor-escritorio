@@ -61,6 +61,15 @@ function dataHoraBrasilia(agora) {
   }
 }
 
+// Hora que vai no dhEmi: um pouco antes da real. O relógio da Sefin anda alguns segundos atrasado
+// (cerca de 2 s em 14/12/2026) e ela recusa emissão "no futuro" (E0008). A folga nunca muda o dia:
+// logo depois da meia-noite, fica em 00:00:00 de hoje (a competência de hoje continua aceita, E0015).
+const FOLGA_EMISSAO_MS = 2 * 60 * 1000
+function momentoEmissao(agora = new Date()) {
+  const inicioDoDia = Date.parse(`${dataHoraBrasilia(agora).data}T00:00:00-03:00`)
+  return new Date(Math.max(agora.getTime() - FOLGA_EMISSAO_MS, inicioDoDia))
+}
+
 function definir(raiz, caminho, valor) {
   const el = filho(raiz, caminho)
   if (!el) throw new Error(`Gabarito sem a tag ${caminho}`)
@@ -161,5 +170,5 @@ function folhas(dps) {
 
 module.exports = {
   NS, VER_APLIC, CAMPOS_VARIAVEIS, CODIGOS_ATIVIDADE_SN, carregarGabarito, idDps, formatarValor, montarDps, folhas,
-  dataHoraBrasilia, aplicarSubstituicao, MOTIVOS_SUBSTITUICAO, FORMATOS_IBSCBS,
+  dataHoraBrasilia, momentoEmissao, aplicarSubstituicao, MOTIVOS_SUBSTITUICAO, FORMATOS_IBSCBS,
 }

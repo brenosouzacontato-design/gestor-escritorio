@@ -9,7 +9,7 @@
 // - Timeout/erro de rede/5xx → indeterminada. Antes de reenviar, SEMPRE consulta GET /dps/{id}:
 //   se a NFS-e existe, vira autorizada; só reenvia se a Sefin responder que não existe (E2404).
 
-const { carregarGabarito, montarDps, idDps } = require('./dps')
+const { carregarGabarito, montarDps, idDps, momentoEmissao } = require('./dps')
 const { assinar } = require('./assinatura')
 const { serializar } = require('./xml')
 const { ErroRede, descomprimir, ok } = require('./sefin')
@@ -22,6 +22,7 @@ const CONSULTAS_POR_VEZ = 10
 
 // Explicações mais diretas para os códigos mais comuns. O texto original da Sefin sempre aparece junto.
 const EXPLICACOES = {
+  E0008: 'O relógio da Sefin está atrasado em relação ao nosso. A nota não foi emitida: tente de novo em alguns minutos.',
   E0015: 'A competência (dCompet) não pode ser posterior à data de emissão.',
   E0160: 'A opção pelo Simples Nacional na DPS não confere com o cadastro do prestador na competência.',
   E0207: 'O CPF do tomador não existe na Receita Federal.',
@@ -82,7 +83,7 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
   const montar = (nota, nDps, serie, enderecoTomador = null) => montarDps({
     gabarito, empresa: dadosEmpresa, ambiente: empresa.ambiente, serie, nDps,
     cpfTomador: nota.cpf, nomeTomador: nota.nome, descricao: nota.descricao, valor: String(nota.valor),
-    dataAtendimento: nota.data, competencia: nota.competencia || null, enderecoTomador,
+    dataAtendimento: nota.data, competencia: nota.competencia || null, enderecoTomador, agora: momentoEmissao(),
     substituicao: nota.subst_chave ? { chave: nota.subst_chave, codigo: '99', motivo: nota.subst_motivo } : null,
   })
   const endereco = (nota) => resolverEnderecoTomador({ endereco: nota.endereco, cep: nota.cep, documento: nota.cpf }, buscasEndereco)
