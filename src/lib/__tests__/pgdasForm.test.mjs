@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lerDinheiro, mostrarDinheiro, dozeAnteriores, doModelo, acompanharTotal, dividirPelaProporcao, somaSegregada, temProporcao } from '../../pages/integra/pgdasForm.js'
+import { lerDinheiro, mostrarDinheiro, dozeAnteriores, mesDaFolha, doModelo, acompanharTotal, dividirPelaProporcao, somaSegregada, temProporcao } from '../../pages/integra/pgdasForm.js'
 
 test('dinheiro: os dois últimos dígitos são centavos; vazio não é zero', () => {
   assert.equal(lerDinheiro('1.234,56'), 1234.56)
@@ -13,6 +13,7 @@ test('dinheiro: os dois últimos dígitos são centavos; vazio não é zero', ()
 test('meses anteriores', () => {
   assert.deepEqual([dozeAnteriores('01/2026')[0], dozeAnteriores('01/2026')[11]], [202501, 202512])
   assert.deepEqual(dozeAnteriores('13/2026'), [])
+  assert.deepEqual([mesDaFolha('10/2026'), mesDaFolha('11/2026'), mesDaFolha('01/2027')], [null, 202611, 202701])
 })
 
 test('uma atividade recebe o total; várias só com a proporção, sem perder centavo', () => {

@@ -8,7 +8,7 @@ const CNPJ = '11222333000181'
 const AGORA = new Date('2026-12-14T15:00:00Z')
 const opc = { cnpj: CNPJ, agora: AGORA }
 const PDF = Buffer.from('%PDF-1.4 teste').toString('base64')
-const folhas = (pa, valor = 0) => p.dozeAnteriores(pa).map((m) => ({ pa: m, valor }))
+const folhas = (pa, valor = 0) => p.mesesFolha(pa).map((m) => ({ pa: m, valor }))
 const form = (atividades, extra = {}) => ({ periodo: '11/2026', faturamento: 1000, folhas: folhas(202611), estabelecimentos: [{ cnpj: CNPJ, atividades }], ...extra })
 const um = (id, valor = 1000, extra = {}) => ({ id, parcelas: [{ valor, ...extra }] })
 
@@ -68,9 +68,13 @@ test('sem movimento, caixa, filial de outra empresa', () => {
 test('folha: mês em branco não vira zero e gera aviso; zero digitado vai', () => {
   const m = p.montarDeclaracao(form([um(11)], { folhas: [{ pa: 202610, valor: 0 }, { pa: 202609, valor: '' }] }), opc)
   assert.deepStrictEqual(m.dados.declaracao.folhasSalario, [{ pa: 202610, valor: 0 }])
-  assert.strictEqual(m.avisos.length, 1)
+  assert.strictEqual(m.avisos.length, 2)
   assert.strictEqual(p.montarDeclaracao(form([um(11)]), opc).avisos.length, 0)
-  assert.throws(() => p.montarDeclaracao(form([um(11)], { folhas: [{ pa: 202611, valor: 1 }] }), opc), /mês inválido/)
+  // desde 11/2026 vai também a folha do próprio mês; antes disso ela não é aceita
+  const doMes = p.montarDeclaracao(form([um(14)], { folhas: [{ pa: 202611, valor: 3000 }] }), opc)
+  assert.deepStrictEqual([doMes.dados.declaracao.folhasSalario, doMes.avisos], [[{ pa: 202611, valor: 3000 }], []])
+  assert.throws(() => p.montarDeclaracao(form([um(11)], { periodo: '10/2026', folhas: [{ pa: 202610, valor: 1 }] }), opc), /mês inválido/)
+  assert.throws(() => p.resultadoConsulta(null), /não tem declaração entregue/)
 })
 
 test('respostas: transmissão, índice e tipo de erro', () => {
