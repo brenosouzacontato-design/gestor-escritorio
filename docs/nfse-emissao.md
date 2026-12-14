@@ -170,6 +170,7 @@ O DANFSe lê `finNFSe`/`indDest`/`dest` da posição nova e da antiga.
 
 - nDPS reservado e gravado **antes** de qualquer chamada HTTP; número nunca reutilizado.
 - Timeout/erro de rede/5xx → `indeterminada`. Reenvio só depois de `GET /dps/{id}` responder `E2404`.
+  Exceção: `E1000` (calculadora de IBS/CBS), que vem com 5xx, vira `rejeitada` quando a consulta confirma o `E2404`.
 - XML assinado é guardado e reaproveitado em qualquer reenvio (mesmo Id, mesmo dhEmi).
 - C14N: gerar a forma canônica diretamente; não confiar em canonizadores de terceiros sem o teste golden
   (o libxml2 e o signxml inserem `xmlns=""` em DPS com namespaces padrão aninhados → E0714 na Sefin).

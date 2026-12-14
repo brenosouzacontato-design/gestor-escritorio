@@ -908,6 +908,10 @@ export default function NfseEmissaoPage({ clienteFixo = null } = {}) {
                           <MensagemSefin texto={n.mensagem_sefin || 'Envio sem resposta'} cor="var(--warn)" />
                           <button className="btn" style={{ marginTop: 6 }} disabled={ocupado} onClick={() => reconsultar(n)} title="Consulta a Sefin e só reenvia se a nota não existir">Reconsultar</button>
                         </>}
+                        {['rejeitada', 'indeterminada', 'enviada'].includes(n.estado) && n.n_dps && (
+                          <div><a href="#" style={{ ...suave, fontSize: 11 }} title="Baixa a DPS como foi mandada à Sefin (endereço, códigos de IBS/CBS...)"
+                            onClick={(e) => { e.preventDefault(); baixarXml(n.id, 'xml_enviado').catch((x) => show(x.message)) }}>XML enviado</a></div>
+                        )}
                         {n.estado === 'numero_reservado' && <div style={suave}>DPS nº {n.n_dps} reservada, ainda não enviada.</div>}
 
                         {EDITAVEL(n) && tipo === 'pronto' && <div style={{ color: 'var(--ok)', fontWeight: 600 }}>Pronta para emitir</div>}
