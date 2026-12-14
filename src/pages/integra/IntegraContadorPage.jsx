@@ -5,6 +5,7 @@ import { useToast } from '../../components/shared'
 import { chamarIntegra } from './integraApi'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import { RelatorioRecalculos } from './RecalculoGuia'
+import PgdasDeclaracao from './PgdasDeclaracao'
 
 // Integra Contador (API oficial do SERPRO): recálculo de DARF (Sicalc), DAS do Simples (PGDAS-D) e
 // DAS das parcelas dos parcelamentos do Simples/MEI. Servidor: netlify/functions/integra-contador.js.
@@ -306,7 +307,7 @@ export default function IntegraContadorPage() {
 
   const pronto = status && (status.ambiente === 'trial' || (status.chaves && status.certificado))
   const empresas = clientes.filter((c) => String(c.cnpj || '').replace(/\D/g, '').length === 14)
-  const ABAS = [['darf', 'Recalcular DARF', CalculatorIcon], ['das', 'DAS do Simples', FileTextIcon], ['parc', 'Parcelamentos SN/MEI', LayersIcon]]
+  const ABAS = [['darf', 'Recalcular DARF', CalculatorIcon], ['das', 'DAS do Simples', FileTextIcon], ['pgdas', 'Declaração do Simples', SendIcon], ['parc', 'Parcelamentos SN/MEI', LayersIcon]]
 
   return (
     <div className="page">
@@ -315,7 +316,7 @@ export default function IntegraContadorPage() {
 
       <div style={{ ...card, opacity: pronto ? 1 : 0.6 }}>
         {!pronto && status && <div style={{ fontSize: 12, color: 'var(--warn)', marginBottom: 10 }}>Configure as chaves e o certificado acima para usar.</div>}
-        <div style={{ marginBottom: 12, maxWidth: 480 }}>
+        <div style={{ marginBottom: 12, maxWidth: 480, display: aba === 'pgdas' ? 'none' : 'block' }}>
           <span style={rotulo}>Empresa</span>
           <EmpresaCombobox empresas={empresas} value={clienteId} onChange={setClienteId} />
           {status?.ambiente === 'trial' && <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 3 }}>Na demonstração o SERPRO responde com uma empresa fictícia, qualquer que seja a escolhida, e só aos dados dos cenários dele.</div>}
@@ -327,6 +328,7 @@ export default function IntegraContadorPage() {
         </div>
         {aba === 'darf' && <FormDarf clienteId={clienteId} onGuia={() => setVersao((v) => v + 1)} />}
         {aba === 'das' && <FormDas clienteId={clienteId} onGuia={() => setVersao((v) => v + 1)} />}
+        {aba === 'pgdas' && <PgdasDeclaracao clientes={empresas} onGuia={() => setVersao((v) => v + 1)} />}
         {aba === 'parc' && <Parcelamentos clienteId={clienteId} onGuia={() => setVersao((v) => v + 1)} />}
       </div>
 

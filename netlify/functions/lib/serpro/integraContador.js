@@ -154,6 +154,10 @@ function criarCliente({ ambiente = 'producao', consumerKey, consumerSecret, tls,
 const PARTES_TRIAL = {
   SICALC: { contratante: '99999999999999', autor: '99999999999', contribuinte: '99999999999' },
   PGDASD: { contratante: '00000000000100', contribuinte: '00000000000100' },
+  // as consultas do PGDAS-D usam outro documento que a declaração e o DAS
+  CONSDECLARACAO13: { contratante: '00000000000000', contribuinte: '00000000000000' },
+  CONSULTIMADECREC14: { contratante: '00000000000000', contribuinte: '00000000000000' },
+  CONSDECREC15: { contratante: '00000000000000', contribuinte: '00000000000000' },
   padrao: { contratante: '00000000000000', contribuinte: '00000000000000' },
 }
 
