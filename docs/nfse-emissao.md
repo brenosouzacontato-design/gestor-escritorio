@@ -99,6 +99,10 @@ distribuição aos contribuintes do ADN ganhou caminho novo (a leitura das notas
   e desligado (`RELEASE_4` em `leiaute.js`). Continue preenchendo os dois na tela: serão usados depois.
   Simple Care: regApIBSCBSSN = 1, cAtvSN = 7; NBS 1.2301.23.00, cIndOp 030101, CST 200 / cClassTrib 200029.
 
+Na 1.01, se o gabarito tiver o grupo `IBSCBS`, os códigos da tela (NBS, cIndOp, CST e cClassTrib) também valem sobre
+os dele, desde que cIndOp, CST e cClassTrib estejam todos preenchidos. Antes ia o do gabarito, e um indicador que saiu da
+tabela da Sefin (050103) passou a ser recusado com `E1000`.
+
 O gabarito da empresa pode ser de qualquer versão: o portal passou a gerar notas 1.02, e elas servem de
 gabarito também para emitir na 1.01 (e o contrário). Comércio exterior (`comExt`) e dedução por documentos não têm
 conversão segura: o gestor pede um gabarito da versão em uso.

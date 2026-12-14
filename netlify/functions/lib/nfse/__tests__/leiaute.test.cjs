@@ -143,6 +143,27 @@ test('gabarito do portal já em 1.02 serve para as duas versões', async () => {
   await valida(antiga, '1.01')
 })
 
+// Caso L.C. Consultoria (14/12/2026): gabarito com cIndOp 050103, que saiu da tabela da Sefin (E1000)
+test('1.01: códigos de IBS/CBS da tela valem sobre os do gabarito', async () => {
+  const grupo = '<IBSCBS><finNFSe>0</finNFSe><indFinal>0</indFinal><cIndOp>050103</cIndOp><indDest>0</indDest><valores><trib><gIBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib></gIBSCBS></trib></valores></IBSCBS>'
+  const gabarito = gabaritoXml
+    .replace('</xDescServ>', '</xDescServ><cNBS>125051000</cNBS><cIntContrib>ABC</cIntContrib>')
+    .replace('</valores></infDPS>', `</valores>${grupo}</infDPS>`)
+  const codigos = (dps) => ['IBSCBS/cIndOp', 'IBSCBS/valores/trib/gIBSCBS/CST', 'IBSCBS/valores/trib/gIBSCBS/cClassTrib', 'serv/cServ/cNBS']
+    .map((c) => filho(dps, `infDPS/${c}`).text)
+
+  const nova = gerar({ versao: '1.01', gabarito, servicoPadrao: { cNBS: '114012900', cIndOp: '100301', CST: '000', cClassTrib: '000001' } })
+  assert.deepEqual(codigos(nova), ['100301', '000', '000001', '114012900'])
+  assert.deepEqual(tags(filho(nova, 'infDPS/serv/cServ')), ['cTribNac', 'xDescServ', 'cNBS', 'cIntContrib'])
+  await valida(nova, '1.01')
+
+  // outra classificação também vale, e a configuração incompleta não mistura as fontes
+  assert.deepEqual(codigos(gerar({ versao: '1.01', gabarito })), ['030101', '200', '200029', '123012300'])
+  assert.deepEqual(codigos(gerar({ versao: '1.01', gabarito, servicoPadrao: { cIndOp: '' } })), ['050103', '000', '000001', '125051000'])
+  // gabarito sem o grupo: continua sem ele
+  assert.equal(filho(gerar({ versao: '1.01' }), 'infDPS/IBSCBS'), null)
+})
+
 test('gabarito 1.01 com NBS, dedução e IBSCBS antigos vira 1.02 válida', async () => {
   const gabarito = gabaritoXml
     .replace('</xDescServ>', '</xDescServ><cNBS>123012300</cNBS><cIntContrib>ABC</cIntContrib>')
