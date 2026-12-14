@@ -22,6 +22,7 @@
 //   POST { acao: 'recalcular_das', cliente_id, competencia, data_consolidacao, obrigacao_id?, enviar_whatsapp, whatsapp? }
 //        → { guia, url, recalculo, whatsapp }  (recálculo a partir da obrigação PGDAS; ver lib/serpro/recalculo.js)
 //   POST { acao: 'recalculos', de?, ate? }                    → { empresas, recalculos }  (relatório para cobrar)
+//   POST { acao: 'pgdas_*', ... }  declaração do Simples: simular, transmitir, PDFs e DAS (lib/serpro/pgdasDeclaracao.js)
 
 const { createClient } = require('@supabase/supabase-js')
 const { exigirEscritorio, usuarioEscritorio } = require('./lib/autenticacao')
@@ -31,6 +32,7 @@ const { ErroIntegra } = require('./lib/serpro/integraContador')
 const s = require('./lib/serpro/servicos')
 const em = require('./lib/serpro/emissao')
 const { recalcularDas, relatorioRecalculos } = require('./lib/serpro/recalculo')
+const { ACOES: ACOES_PGDAS } = require('./lib/serpro/pgdasDeclaracao')
 
 const { ErroHttp, ambiente, uuid, ok, empresa, certificado, chamar, link } = em
 
@@ -51,6 +53,7 @@ const semPdf = ({ pdf, cliente, ...r }) => r // a tela abre o PDF pelo link assi
 
 // ---------------------------------------------------------------- ações
 async function executar(p, event, sb) {
+  if (Object.hasOwn(ACOES_PGDAS, String(p.acao))) return ACOES_PGDAS[p.acao](sb, p, await quem(event))
   switch (p.acao) {
     case 'status': {
       let cert = null

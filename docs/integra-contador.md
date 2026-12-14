@@ -7,6 +7,7 @@ API oficial da Receita/SERPRO, usada no gestor (menu **Documentos → Integra Co
 | Recalcular DARF | `SICALC / CONSOLIDARGERARDARF51` (Emitir, v2.9) | multa e juros até a data do pagamento + PDF do DARF |
 | DAS do Simples | `PGDASD / GERARDAS12` (Emitir, v1.0) | DAS de uma declaração já transmitida; com data de pagamento = DAS recalculado |
 | Parcelamentos SN/MEI | `<sistema> / PARCELASPARAGERARxx2` (Consultar) e `GERARDASxx1` (Emitir) | lista as parcelas disponíveis e emite o DAS da parcela |
+| Declaração do Simples | `PGDASD / TRANSDECLARACAO11` (Declarar), `CONSDECLARACAO13`, `CONSULTIMADECREC14`, `CONSDECREC15` (Consultar) | simula, transmite e traz declaração, recibo e DAS; só para as empresas liberadas |
 
 Parcelamentos aceitos: PARCSN, PARCSN-ESP, PERTSN, RELPSN, PARCMEI, PARCMEI-ESP, PERTMEI, RELPMEI.
 Parcelamentos da **PGFN não estão** no Integra Contador; continuam pelo robô do SISPAR.
@@ -37,6 +38,26 @@ do escritório** para os serviços usados (ver "Serviços × Procurações" na d
 
 Cada requisição é cobrada pelo SERPRO e fica registrada em `integra_chamadas`. A tela mostra quantas
 requisições foram feitas no mês.
+
+## Declaração do Simples (PGDAS-D)
+
+Rode `supabase-schema-simples-declaracoes.sql` (depois do `supabase-schema-integra-contador.sql`).
+A procuração da empresa precisa do serviço "PGDAS-D - a partir de 01/2018" (00146).
+
+1. **Liberar** a empresa (poucas; o servidor recusa as outras) e dizer se o regime é competência ou caixa.
+2. Digitar o **faturamento** e a **segregação**. A do mês anterior volta preenchida, sem valores; com uma
+   atividade só, o faturamento vai inteiro nela.
+3. **Calcular sem transmitir**: a Receita diz se é original ou retificadora e devolve os tributos (2 requisições).
+4. **Transmitir**: vai o pedido guardado na simulação, com os valores para comparação. Se a Receita calcular
+   R$ 0,01 diferente, ela recusa.
+5. Os PDFs ficam na lista e o DAS é gerado em seguida. **Enviar para Documentos** publica no cliente.
+
+**Sem resposta**: o envio saiu e a resposta não voltou, então a declaração pode ter sido entregue. A
+transmissão do período fica travada até "Conferir na Receita".
+
+Não cobre (fazer no portal): isenção/redução, exigibilidade suspensa, valor fixo de ICMS/ISS, imunidade,
+lançamento de ofício e empresa não optante. Código em `lib/serpro/pgdas.js` (regras) e
+`lib/serpro/pgdasDeclaracao.js` (fluxo).
 
 ## Pelo WhatsApp (grupo ANALISTA JR)
 

@@ -84,7 +84,7 @@ async function chamar(sb, clienteId, servico, contribuinte, dados) {
   const { cli } = await clienteSerpro(sb)
   const inicio = Date.now()
   // na demonstração cada cenário só aceita os documentos fictícios dele
-  const partes = ambiente() === 'trial' ? (PARTES_TRIAL[servico.idSistema] || PARTES_TRIAL.padrao) : null
+  const partes = ambiente() === 'trial' ? (PARTES_TRIAL[servico.idServico] || PARTES_TRIAL[servico.idSistema] || PARTES_TRIAL.padrao) : null
   const registrar = (ok_, status, mensagem) => sb.from('integra_chamadas').insert({
     cliente_id: clienteId, id_sistema: servico.idSistema, id_servico: servico.idServico, status, ok: ok_,
     mensagem: mensagem ? String(mensagem).slice(0, 500) : null, duracao_ms: Date.now() - inicio, ambiente: ambiente(),
