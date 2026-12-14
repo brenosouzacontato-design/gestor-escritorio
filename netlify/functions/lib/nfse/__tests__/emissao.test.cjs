@@ -84,6 +84,21 @@ test('emissão com sucesso: número reservado, XML assinado guardado, NFS-e grav
   assert.deepEqual(sefin.chamadas, ['GET /dps', 'POST /nfse']) // emitir de novo não reenvia
 })
 
+// Caso de 14/12/2026: relógio da Sefin ~2 s atrasado, todas as notas recusadas com E0008
+test('dhEmi sai com folga em relação ao relógio, sem mudar o dia', async () => {
+  const { momentoEmissao, dataHoraBrasilia } = require('../dps')
+  const iso = (d) => dataHoraBrasilia(momentoEmissao(new Date(d))).iso
+  assert.equal(iso('2026-12-14T16:30:00-03:00'), '2026-12-14T16:28:00-03:00')
+  assert.equal(iso('2026-12-15T00:00:30-03:00'), '2026-12-15T00:00:00-03:00')
+  assert.equal(iso('2026-12-14T23:59:59-03:00'), '2026-12-14T23:57:59-03:00')
+
+  const { sefin, emissor, a } = await ambiente()
+  const antes = momentoEmissao().getTime()
+  await emissor.emitir(a)
+  const dhEmi = Date.parse(sefin.enviados[0].match(/<dhEmi>([^<]+)</)[1])
+  assert.ok(dhEmi >= antes - 1000 && dhEmi <= momentoEmissao().getTime())
+})
+
 test('timeout com nota gerada: reconsulta encontra, sem segundo envio', async () => {
   const { repo, sefin, emissor, a } = await ambiente()
   sefin.post = ['timeout_depois_de_gerar']
