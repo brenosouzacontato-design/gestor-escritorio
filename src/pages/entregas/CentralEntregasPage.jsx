@@ -12,13 +12,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   SendIcon, RefreshCwIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon, ExternalLinkIcon,
   CheckIcon, EyeIcon, AlertTriangleIcon, MonitorOffIcon, MonitorIcon, Undo2Icon, BellIcon, BellOffIcon,
-  ClockIcon, XIcon, HandIcon, HistoryIcon,
+  ClockIcon, XIcon, HandIcon, HistoryIcon, CalendarClockIcon,
   ClipboardListIcon, CheckSquareIcon, LayersIcon, PaperclipIcon, UsersIcon, ChevronDownIcon, ListIcon,
 } from 'lucide-react'
 import { useStore } from '../../store'
 import { useToast } from '../../components/shared'
 import EscolherGrupoModal, { listarGruposWhatsapp, nomeDoGrupo } from '../../components/EscolherGrupoModal'
-import AvisoPainelModal, { chamarAvisoPainel } from '../../components/AvisoPainelModal'
+import AvisoPainelModal, { chamarAvisoPainel, itensDoAviso } from '../../components/AvisoPainelModal'
+import { AgendarEntregaModal, SeloAgendada } from '../../components/AgendarEntrega'
+import { agendarEntrega, cancelarEntregaAgendada, listarEntregasAgendadas } from '../../lib/entregasAgendadas'
 import {
   listarGuias, situacaoGuia, enviarGuia, marcarEntregaManual, confirmarAberturaManual, obterLogGuia, urlGuia,
   listarEmpresasEntrega, salvarEmpresaEntrega,
@@ -66,7 +68,19 @@ export default function CentralEntregasPage({ clienteFixo = null } = {}) {
   const [agrupar, setAgrupar] = useState(true) // empresas recolhidas, só com o resumo
   const [abertas, setAbertas] = useState(() => new Set()) // grupos abertos à mão, com "agrupar" ligado
 
+  const [agendadas, setAgendadas] = useState([])
+  const [agendar, setAgendar] = useState(null) // { guias, empresas } na janela "Agendar entrega"
+  const [agendando, setAgendando] = useState(false)
+  const [erroAgendar, setErroAgendar] = useState(null)
+
+  const carregarAgendadas = () => listarEntregasAgendadas({ clienteId: clienteFixo }).then(setAgendadas)
+  // mais recente primeiro; falha antiga some quando a guia é entregue
+  const agendadaDaGuia = (g) => agendadas.find((a) => a.documento_id === g.id
+    && !(a.situacao === 'erro' && g.entregue_em && g.entregue_em > a.executado_em))
+  const agendadaDoPainel = (clienteId) => agendadas.find((a) => a.tipo === 'painel' && a.cliente_id === clienteId)
+
   const carregar = async ({ silencioso = false } = {}) => {
+    carregarAgendadas()
     if (!silencioso) setGuias(null)
     setErro(null)
     try { setGuias(await listarGuias(competencia)) }
@@ -126,7 +140,7 @@ export default function CentralEntregasPage({ clienteFixo = null } = {}) {
       atualizarGuia(g.id, { entregue_em: new Date().toISOString(), entrega_canal: 'whatsapp', entrega_destino: r.destino, entrega_erro: null })
       return true
     } catch (e) {
-      atualizarGuia(g.id, { entrega_erro: e.message })
+      atualizarGuia(g.id, { entrega_erro: `${new Date().toLocaleDateString('sv-SE')}: ${e.message}` }) // mesmo formato do banco
       return e.message
     } finally {
       setEnviando((s) => { const n = new Set(s); n.delete(g.id); return n })
@@ -193,6 +207,48 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
     carregar({ silencioso: true })
     show(falhas.length ? `Painel enviado para ${ok} de ${lista.length}. ${falhas[0]}` : `Painel enviado para ${ok} empresa(s).`)
   }
+
+  const confirmarAgendamento = async (tipo, quando) => {
+    setAgendando(true)
+    setErroAgendar(null)
+    const alvos = tipo === 'guia'
+      ? agendar.guias.map((g) => ({ nome: `${nomeCurto(g.clientes.nome)} · ${g.titulo}`, guia: g, alvo: () => ({ tipo, documentoId: g.id }) }))
+      : agendar.empresas.map((c) => ({
+        nome: nomeCurto(c.nome), empresa: c,
+        alvo: async () => ({ tipo, clienteId: c.id, documentoIds: itensDoAviso(await chamarAvisoPainel(c.id, { simular: true })) }),
+      }))
+    let forcar = false
+    const falhas = []
+    for (const a of alvos) {
+      try {
+        const alvo = await a.alvo()
+        try { await agendarEntrega(alvo, quando, { forcar }) } catch (e) {
+          if (!e.silencio) throw e
+          if (!window.confirm(`${e.message}\nAgendar mesmo assim?`)) { setAgendando(false); await carregarAgendadas(); return }
+          forcar = true
+          await agendarEntrega(alvo, quando, { forcar })
+        }
+      } catch (e) { falhas.push({ ...a, erro: e.message }) }
+    }
+    await carregarAgendadas()
+    setAgendando(false)
+    const ok = alvos.length - falhas.length
+    if (falhas.length) {
+      // a janela fica aberta só com o que não foi agendado
+      setAgendar(tipo === 'guia' ? { guias: falhas.map((f) => f.guia), empresas: [] } : { ...agendar, empresas: falhas.map((f) => f.empresa) })
+      setErroAgendar(`${ok} de ${alvos.length} agendada(s). ${falhas.map((f) => `${f.nome}: ${f.erro}`).join(' · ')}`)
+      return
+    }
+    setAgendar(null)
+    setSelecionadas(new Set())
+    show(`${ok} entrega(s) agendada(s).`)
+  }
+
+  const cancelarAgendada = async (a) => {
+    try { await cancelarEntregaAgendada(a.id) } catch (e) { show('Erro: ' + e.message) }
+    carregarAgendadas()
+  }
+  const abrirAgendar = (guiasAlvo, empresasAlvo = []) => { setErroAgendar(null); setAgendar({ guias: guiasAlvo, empresas: empresasAlvo }) }
 
   const marcarManual = async (g, entregue) => {
     try {
@@ -298,6 +354,10 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
               title="Envia cada guia selecionada, em PDF, no WhatsApp da empresa">
               <SendIcon size={13} /> {progresso ? `Enviando ${progresso.feitas}/${progresso.total}…` : `Entregar ${selecionadas.size || ''} guia(s)`}
             </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => abrirAgendar((guias || []).filter((g) => selecionadas.has(g.id)), empresasSelecionadas)}
+              disabled={!selecionadas.size || !!progresso || !!progressoPainel} title="Marca dia e hora para enviar as guias selecionadas ou o painel das empresas">
+              <CalendarClockIcon size={13} /> Agendar{selecionadas.size ? ` (${selecionadas.size})` : ''}
+            </button>
             <button className="btn btn-ghost btn-sm" onClick={enviarPainelSelecionadas} disabled={!empresasSelecionadas.length || !!progresso || !!progressoPainel}
               title="Envia o link do painel (uma mensagem por empresa) para as empresas das guias selecionadas">
               <MonitorIcon size={13} /> {progressoPainel ? `Enviando painel ${progressoPainel.feitas}/${progressoPainel.total}…`
@@ -309,6 +369,7 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text3)', marginBottom: 10 }}>
               <InfoEmpresa cliente={empresaAtual} />
               <BotaoPainel cliente={empresaAtual} pode={podeEnviarPainel(empresaAtual)} motivo={motivoSemPainel(empresaAtual)} onClick={() => setPainelDe(empresaAtual)} />
+              <SeloAgendada agendada={agendadaDoPainel(empresaAtual.id)} prefixo="Painel agendado" onCancelar={() => cancelarAgendada(agendadaDoPainel(empresaAtual.id))} />
             </div>
           )}
 
@@ -326,7 +387,7 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
                   <span style={{ flex: '0 0 300px', display: 'flex' }}>
                     {ROTULO_ETAPA.map((r) => <span key={r} style={{ flex: 1, textAlign: 'center' }}>{r}</span>)}
                   </span>
-                  <span style={{ flex: '0 0 196px', textAlign: 'right' }}>Ações</span>
+                  <span style={{ flex: '0 0 230px', textAlign: 'right' }}>Ações</span>
                 </div>
                 {secoes.map((sec) => {
                   const fechada = recolhida(sec)
@@ -349,6 +410,9 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
                         {sec.cliente && !empresaSel && (
                           <BotaoPainel cliente={sec.cliente} pode={podeEnviarPainel(sec.cliente)} motivo={motivoSemPainel(sec.cliente)} onClick={() => setPainelDe(sec.cliente)} />
                         )}
+                        {sec.cliente && !empresaSel && (
+                          <SeloAgendada agendada={agendadaDoPainel(sec.cliente.id)} prefixo="Painel agendado" onCancelar={() => cancelarAgendada(agendadaDoPainel(sec.cliente.id))} />
+                        )}
                       </div>
                     )}
                     {!fechada && sec.guias.map((g) => (
@@ -356,6 +420,7 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
                         marcada={selecionadas.has(g.id)} enviando={enviando.has(g.id)}
                         onMarcar={() => alternar(g.id)} onEntregar={() => entregar(g)} onAbrir={() => abrir(g)}
                         onManual={(v) => marcarManual(g, v)} onConfirmarAbertura={(v) => confirmarAbertura(g, v)}
+                        agendada={agendadaDaGuia(g)} onAgendar={() => abrirAgendar([g])} onCancelarAgendada={() => cancelarAgendada(agendadaDaGuia(g))}
                         semDestino={!destinoDe(g.clientes)} />
                     ))}
                   </div>
@@ -364,6 +429,11 @@ ${lista.map((c) => '• ' + nomeCurto(c.nome)).join('\n')}`)) return
               </div>
             )}
         </>
+      )}
+      {agendar && (
+        <AgendarEntregaModal titulo={agendar.guias.length === 1 ? `${nomeCurto(agendar.guias[0].clientes.nome)} · ${agendar.guias[0].titulo}` : `${agendar.guias.length} guias selecionadas`}
+          guias={agendar.guias.length} empresas={agendar.empresas.length} ocupado={agendando} erro={erroAgendar}
+          onAgendar={confirmarAgendamento} onClose={() => setAgendar(null)} />
       )}
       {painelDe && (
         <AvisoPainelModal clienteId={painelDe.id} motivo="painel" onClose={() => setPainelDe(null)}
@@ -745,7 +815,7 @@ export function TrilhoGuia({ g, onConfirmarAbertura }) {
   )
 }
 
-function LinhaGuia({ g, mostrarEmpresa, marcada, enviando, onMarcar, onEntregar, onAbrir, onManual, onConfirmarAbertura, semDestino }) {
+function LinhaGuia({ g, mostrarEmpresa, marcada, enviando, onMarcar, onEntregar, onAbrir, onManual, onConfirmarAbertura, semDestino, agendada, onAgendar, onCancelarAgendada }) {
   const s = situacaoGuia(g)
   const detalhes = [
     g.vencimento && `vence ${fmtData(g.vencimento)}`,
@@ -771,13 +841,15 @@ function LinhaGuia({ g, mostrarEmpresa, marcada, enviando, onMarcar, onEntregar,
         <div style={{ fontSize: 11.5, color: 'var(--text3)' }}>{detalhes || g.nome_arquivo}</div>
         {g.origem && <div style={{ fontSize: 10.5, color: 'var(--text3)', fontStyle: 'italic' }}>{g.origem}</div>}
         {s === 'falhou' && <div style={{ fontSize: 11.5, color: 'var(--danger)', marginTop: 2 }}>{g.entrega_erro}</div>}
+        {agendada && <div style={{ marginTop: 4 }}><SeloAgendada agendada={agendada} onCancelar={onCancelarAgendada} /></div>}
       </div>
       <TrilhoGuia g={g} onConfirmarAbertura={onConfirmarAbertura} />
-      <div style={{ flex: '0 0 196px', display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
+      <div style={{ flex: '0 0 230px', display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
         <button className="btn btn-icon btn-ghost" title="Ver a guia" onClick={onAbrir}><ExternalLinkIcon size={13} /></button>
         {g.entregue_em
           ? <button className="btn btn-icon btn-ghost" title="Desfazer entrega" onClick={() => onManual(false)}><Undo2Icon size={13} /></button>
           : <button className="btn btn-icon btn-ghost" title="Marcar entregue (por fora do WhatsApp)" onClick={() => onManual(true)}><CheckIcon size={13} /></button>}
+        <button className="btn btn-icon btn-ghost" title={semDestino ? 'Cadastre o WhatsApp da empresa na aba Empresas' : 'Agendar a entrega'} aria-label="Agendar a entrega" onClick={onAgendar} disabled={enviando || semDestino}><CalendarClockIcon size={13} /></button>
         <button className={`btn btn-sm ${g.entregue_em ? 'btn-ghost' : 'btn-accent'}`} onClick={onEntregar} disabled={enviando || semDestino}
           title={semDestino ? 'Cadastre o WhatsApp da empresa na aba Empresas' : 'Enviar pelo WhatsApp do escritório'}>
           <SendIcon size={12} /> {enviando ? 'Enviando…' : s === 'falhou' ? 'Tentar de novo' : g.entregue_em ? 'Reenviar' : 'Entregar'}

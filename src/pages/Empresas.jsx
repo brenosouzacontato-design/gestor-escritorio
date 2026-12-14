@@ -15,6 +15,7 @@ import {
   anexarDocumentoAoItem, substituirAnexoDoItem,
   proximaExibicaoPainel, excluirDocumentoComJustificativa,
 } from './documentos/documentosApi'
+import { travarOutraEmpresa } from '../lib/travaEmpresa'
 import { BotaoAnexos, AnexosItemModal } from '../components/AnexosItem'
 import OpcoesCandidatos from '../components/OpcoesCandidatos'
 import ModalLembrete from '../components/ModalLembrete'
@@ -1235,21 +1236,25 @@ export function AbaAnexosEmpresa({ clienteId }) {
     setConfirmando(true)
     let confirmados = 0, comBaixa = 0
     const falhas = []
+    const bloqueados = new Set() // documento de outra empresa: continua na fila para corrigir
     for (const it of prontos) {
       try {
+        const avisoEmpresa = await travarOutraEmpresa(it.arquivo, clienteId)
         const candidato = it.candidatoId ? candidatos.find(c => c.id === it.candidatoId) : null
         const doc = await criarDocumento({
           nomeArquivo: it.arquivo.name, storagePath: it.storagePath,
-          tipoMime: it.arquivo.type, tamanhoBytes: it.arquivo.size, sugestao: it.sugestao,
+          tipoMime: it.arquivo.type, tamanhoBytes: it.arquivo.size,
+          sugestao: avisoEmpresa ? { ...it.sugestao, observacao: avisoEmpresa } : it.sugestao,
         })
-        await confirmarDocumento(doc.id, { clienteId, candidato })
+        await confirmarDocumento(doc.id, { clienteId, candidato, conferido: true })
         confirmados++
         if (candidato) comBaixa++
       } catch (e) {
+        if (e.outraEmpresa) bloqueados.add(it.id)
         falhas.push(`${it.arquivo.name}: ${e.message}`)
       }
     }
-    setFila(prev => prev.filter(it => !prontos.some(p => p.id === it.id)))
+    setFila(prev => prev.filter(it => bloqueados.has(it.id) || !prontos.some(p => p.id === it.id)))
     // recarrega candidatos também -- sem isso, confirmar um documento não
     // tirava o item recém-concluído da lista de correspondências (ficava
     // selecionável de novo até reabrir a aba do zero)

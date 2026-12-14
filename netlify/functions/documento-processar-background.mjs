@@ -35,6 +35,7 @@ import valorGuia from './lib/extrairValorGuia.js'
 import {
   interpretarTextoGuia, sugerirCliente, acharOuCriarParcelamento, acharObrigacaoParcelamento, camposGuiaParcelamento, criarTarefaParcelamento, criarObrigacoesParcelamento,
 } from '../../src/lib/guiaParcelamento.js'
+import { conferirEmpresa, nomesDasEmpresas } from '../../src/lib/empresaDoDocumento.js'
 
 const { exigirEscritorio } = autenticacao
 const { enviarMensagem } = whatsapp
@@ -93,6 +94,8 @@ export const handler = async (event) => {
     // empresa escrita junto da escolha ("1 Amanda Lima") vence a identificada pela IA
     ctx.empresa = empresaDaResposta(ctx)
 
+    await travarOutraEmpresa(ctx)
+
     const fazer = { simples, cnd, parcelamento, baixa, painel }[opcao.acao]
     if (!fazer) throw new Aviso(`opção desconhecida (${opcao.acao}).`)
     const { mensagem, patch = {} } = await fazer(ctx)
@@ -130,6 +133,31 @@ function empresaDaResposta({ complemento, clientes, doc, opcao }) {
   return doc.clientes || null
 }
 
+// Trava: o CNPJ/CPF do documento é de outro cliente → não processa. Sem empresa
+// definida e com um só cliente no documento, é dele (vale mais que o palpite da IA).
+// Parcelamento sem empresa escrita já usa o CPF/CNPJ da própria guia.
+async function travarOutraEmpresa(ctx) {
+  const { doc, opcao, complemento, empresa, clientes } = ctx
+  if (empresa?.avulso || (opcao.acao === 'parcelamento' && !complemento)) return
+  const clienteId = opcao.acao === 'baixa' ? opcao.alvo?.clienteId || doc.cliente_id : empresa?.id
+  let texto = ''
+  if (doc.tipo_mime === 'application/pdf') {
+    try {
+      texto = await textoDoPdf((await baixarArquivo(doc)).bytes, 5)
+    } catch (e) {
+      console.warn('documento-processar-background: PDF sem texto para conferir a empresa:', e.message)
+    }
+  }
+  const { situacao, empresas } = conferirEmpresa(`${doc.nome_arquivo}\n${texto}`, clienteId, clientes)
+  if (situacao !== 'outra_empresa') return
+  if (!clienteId) {
+    if (empresas.length === 1) ctx.empresa = empresas[0]
+    return
+  }
+  const escolhida = clientes.find((c) => c.id === clienteId)?.nome || 'a empresa escolhida'
+  throw new Aviso(`⛔ o documento é de ${nomesDasEmpresas(empresas)}, não de ${escolhida}. Nada foi anexado.`)
+}
+
 async function baixarArquivo(doc) {
   const { data, error } = await supabase.storage.from(BUCKET).download(doc.storage_path)
   if (error) throw new Aviso(`não consegui abrir o arquivo guardado (${error.message}).`)
@@ -143,12 +171,12 @@ function exigirPdf(doc, oQue) {
 
 const semEmpresa = (n) => new Aviso(`não identifiquei a empresa no documento. Responda *${n} Nome da Empresa* (ou o CNPJ).`)
 
-async function textoDoPdf(bytes) {
+async function textoDoPdf(bytes, maxPaginas = 2) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   if (!globalThis.pdfjsWorker) globalThis.pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
   const pdf = await pdfjs.getDocument({ data: bytes, password: '', isEvalSupported: false, useSystemFonts: false, verbosity: 0 }).promise
   const partes = []
-  for (let n = 1; n <= Math.min(pdf.numPages, 2); n++) {
+  for (let n = 1; n <= Math.min(pdf.numPages, maxPaginas); n++) {
     const { items } = await (await pdf.getPage(n)).getTextContent()
     partes.push(items.map((i) => i.str + (i.hasEOL ? '\n' : '')).join(' '))
   }

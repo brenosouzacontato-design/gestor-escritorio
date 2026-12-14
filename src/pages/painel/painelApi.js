@@ -11,6 +11,7 @@ import { resolverPainel } from './AcessoPainel';
 import { idAparelho } from './aparelho';
 import { calcularDREPorConta } from '../contabil/contabilApi';
 import { anexosPorObrigacao } from './painelRegras';
+import { travarOutraEmpresa } from '../../lib/travaEmpresa';
 
 const BUCKET = 'documentos'; // mesmo bucket já criado pra anexos de documentos
 
@@ -230,6 +231,7 @@ function chaveStorage(arquivo) {
 //     qual empresa é o documento (upload "detectar empresa" da topbar).
 //     Lança erro se não conseguir identificar — nunca grava adivinhando.
 export async function uploadDeclaracaoSimples(arquivo, competenciaFallback, { clienteId = null, clientes = null } = {}) {
+  await travarOutraEmpresa(arquivo, clienteId);
   const path = chaveStorage(arquivo);
   const { error: errUpload } = await supabase.storage.from(BUCKET).upload(path, arquivo, {
     contentType: arquivo.type || 'application/pdf',
@@ -251,6 +253,14 @@ export async function uploadDeclaracaoSimples(arquivo, competenciaFallback, { cl
   const clienteFinal = clienteId || extraido.clienteId;
   if (!clienteFinal) {
     throw new Error('Não consegui identificar a empresa no documento — abra a empresa certa em Fechamento e envie por lá.');
+  }
+
+  // empresa achada pela IA: confere também
+  if (!clienteId) {
+    try { await travarOutraEmpresa(arquivo, clienteFinal); } catch (e) {
+      await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
+      throw e;
+    }
   }
 
   const competencia = extraido.competencia || competenciaFallback;
@@ -513,6 +523,7 @@ export async function obterValoresDasPendencias(clienteId, competencias) {
 // `clienteId` (já sabido) OU `clientes` (lista, pra IA detectar) — nunca
 // os dois. Lança erro se não conseguir identificar via `clientes`.
 export async function uploadSituacaoFiscal(arquivo, competencia, { clienteId = null, clientes = null } = {}) {
+  await travarOutraEmpresa(arquivo, clienteId);
   const path = chaveStorage(arquivo);
   const { error: errUpload } = await supabase.storage.from(BUCKET).upload(path, arquivo, {
     contentType: arquivo.type || 'application/pdf',
@@ -537,6 +548,14 @@ export async function uploadSituacaoFiscal(arquivo, competencia, { clienteId = n
     throw new Error(extraido.tipoDocumento === 'outro'
       ? `"${arquivo.name}" não parece Relatório de Situação Fiscal nem CND.`
       : 'Não consegui identificar a empresa no documento — abra a empresa certa em Fechamento e envie por lá.');
+  }
+
+  // empresa achada pela IA: confere também
+  if (!clienteId) {
+    try { await travarOutraEmpresa(arquivo, clienteFinal); } catch (e) {
+      await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
+      throw e;
+    }
   }
 
   // Certidão (CND): marca a esfera como regular/pendente e guarda o PDF pro
@@ -656,6 +675,8 @@ export async function obterCndManual(clienteId, competencia) {
 // upsert não mexe no anexo que já estava salvo (upsert do PostgREST só
 // atualiza as colunas presentes no payload).
 export async function salvarCndManual(clienteId, competencia, { situacaoEstadual, situacaoMunicipal, observacao, anexoEstadual, anexoMunicipal }) {
+  await travarOutraEmpresa(anexoEstadual, clienteId);
+  await travarOutraEmpresa(anexoMunicipal, clienteId);
   const payload = {
     cliente_id: clienteId,
     competencia,
@@ -943,6 +964,7 @@ export async function obterDocumentosPainel(clienteId, competencia) {
 }
 
 export async function anexarDocumentoPainel(clienteId, arquivo, { titulo, competencia }) {
+  const avisoEmpresa = await travarOutraEmpresa(arquivo, clienteId);
   const path = chaveStorage(arquivo);
   const { error: errUpload } = await supabase.storage.from(BUCKET).upload(path, arquivo, { contentType: arquivo.type || 'application/octet-stream' });
   if (errUpload) throw errUpload;
@@ -953,6 +975,7 @@ export async function anexarDocumentoPainel(clienteId, arquivo, { titulo, compet
     tipo_mime: arquivo.type || null,
     tamanho_bytes: arquivo.size,
     tipo_documento_sugerido: titulo || null,
+    observacao_ia: avisoEmpresa,
     status: 'confirmado',
     confirmado_em: new Date().toISOString(),
     painel_visivel: true,

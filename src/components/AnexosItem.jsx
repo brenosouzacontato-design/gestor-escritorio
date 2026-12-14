@@ -82,15 +82,18 @@ export function AnexosItemModal({ titulo, subtitulo, anexos, concluido, onEnviar
     if (arquivos.length === 0) return
     setEnviando(true)
     setErro(null)
+    let enviados = 0
     try {
       for (let i = 0; i < arquivos.length; i++) {
         // baixa só junto com o último arquivo, uma vez
         await onEnviar(arquivos[i], { darBaixa: darBaixa && !concluido && i === arquivos.length - 1 })
+        enviados++
       }
       setArquivos([])
       onClose()
     } catch (e) {
       setErro(e.message)
+      setArquivos(arquivos.slice(enviados)) // os já gravados saem: tentar de novo não duplica
     }
     setEnviando(false)
   }

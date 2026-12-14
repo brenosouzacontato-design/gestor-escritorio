@@ -27,11 +27,11 @@ async function carregarPdfjs() {
   return pdfjsPronto;
 }
 
-export async function textoDoPdf(bytes) {
+export async function textoDoPdf(bytes, maxPaginas = 2) {
   const pdfjs = await carregarPdfjs();
   const pdf = await pdfjs.getDocument({ data: bytes }).promise;
   const partes = [];
-  for (let n = 1; n <= Math.min(pdf.numPages, 2); n++) {
+  for (let n = 1; n <= Math.min(pdf.numPages, maxPaginas); n++) {
     const pagina = await pdf.getPage(n);
     const { items } = await pagina.getTextContent();
     partes.push(items.map((i) => i.str + (i.hasEOL ? '\n' : '')).join(' '));

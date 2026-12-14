@@ -16,6 +16,7 @@
 import { supabase } from '../../lib/supabase';
 import { lerGuiaParcelamento } from './leitorGuiaParcelamento';
 import { perguntarAvisoPainel } from '../../lib/avisoPainelFila';
+import { travarOutraEmpresa } from '../../lib/travaEmpresa';
 import {
   ORIGENS, sugerirCliente, acharOuCriarParcelamento, acharObrigacaoParcelamento, camposGuiaParcelamento, criarTarefaParcelamento,
   criarObrigacoesParcelamento, sugestaoManual, dadosGuiaManual,
@@ -149,6 +150,7 @@ export async function salvarGuia(item) {
   const { dados, arquivo, avulso } = item;
   const clienteId = avulso ? null : item.clienteId;
   if (!clienteId && !avulso) throw new Error('Escolha a empresa ou marque como avulso.');
+  const avisoEmpresa = await travarOutraEmpresa(arquivo, clienteId);
 
   const parcelamento = await acharOuCriarParcelamento(supabase, dados, clienteId);
   // parcelamento novo de uma empresa: tarefa dela para acompanhar as parcelas
@@ -171,6 +173,7 @@ export async function salvarGuia(item) {
     status: 'confirmado',
     confirmado_em: agora,
     ...camposGuiaParcelamento(dados, parcelamento.id, obrigacaoId, agora),
+    ...(avisoEmpresa ? { observacao_ia: avisoEmpresa } : {}),
   });
   if (error) {
     await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
