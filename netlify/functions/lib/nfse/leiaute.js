@@ -161,15 +161,39 @@ function voltarPara101(inf) {
   inf.children.push(ibscbs)
 }
 
-// Deixa a DPS (cópia do gabarito) na versão pedida: atributo `versao` e campos. Para 1.01, o gabarito que
-// já é dessa época (1.00 ou 1.01) não muda nada.
+// Códigos de IBS/CBS da configuração da empresa no lugar dos que vieram no gabarito (1.01). Os do gabarito
+// envelhecem: a Sefin tira indicadores da tabela e recusa a nota com E1000 (caso 050103, 14/12/2026).
+// Só troca o conjunto completo (cIndOp, CST e cClassTrib), para não misturar as duas fontes, e só se o
+// gabarito já tiver o grupo: sem IBSCBS no gabarito, a DPS 1.01 continua sem ele.
+function codigosDaConfiguracao101(inf, servicoPadrao = {}) {
+  const v = (campo) => String(servicoPadrao[campo] || '').replace(/\D/g, '')
+  const cIndOp = filho(inf, 'IBSCBS/cIndOp')
+  const g = filho(inf, 'IBSCBS/valores/trib/gIBSCBS')
+  if (!cIndOp || !g || ['cIndOp', 'CST', 'cClassTrib'].some((c) => !FORMATOS_IBSCBS[c].test(v(c)))) return
+  cIndOp.text = v('cIndOp')
+  // Outra classificação: os complementos do gabarito (crédito presumido, diferimento...) não valem mais
+  if (texto(g, 'CST') !== v('CST') || texto(g, 'cClassTrib') !== v('cClassTrib')) {
+    g.children = [novo('CST', v('CST')), novo('cClassTrib', v('cClassTrib'))]
+  }
+  const cServ = filho(inf, 'serv/cServ')
+  if (cServ && FORMATOS_IBSCBS.cNBS.test(v('cNBS'))) {
+    remover(cServ, ['cNBS'])
+    inserirAntes(cServ, novo('cNBS', v('cNBS')), ['cIntContrib'])
+  }
+}
+
+// Deixa a DPS (cópia do gabarito) na versão pedida: atributo `versao` e campos. Para 1.01, do gabarito que
+// já é dessa época (1.00 ou 1.01) só mudam os códigos de IBS/CBS configurados na empresa.
 function ajustarLeiaute(dps, versao, servicoPadrao = {}) {
   const atributo = dps.attrs.find(([k]) => k === 'versao')
   const versaoGabarito = atributo ? atributo[1] : V101
   const inf = filho(dps, 'infDPS')
   if (versao === V102) aplicar102(inf, servicoPadrao, versaoGabarito)
-  else if (versaoGabarito === V102) voltarPara101(inf)
-  else return
+  else {
+    if (versaoGabarito === V102) voltarPara101(inf)
+    codigosDaConfiguracao101(inf, servicoPadrao)
+    if (versaoGabarito !== V102) return
+  }
   if (atributo) atributo[1] = versao
   else dps.attrs.push(['versao', versao])
 }
