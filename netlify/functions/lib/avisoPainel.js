@@ -10,6 +10,8 @@
 // nada), para o cliente não receber cobrança do que já pagou.
 // Colunas em supabase-schema-aviso-guia-painel.sql.
 
+const { completarRecalculos, referenciaDe } = require('./dadosGuia')
+
 // Mesma regra do painel (PainelCompartilhadoPage.jsx → ehImposto): anexo de
 // obrigação que não é imposto (ex: holerite) não é guia a pagar.
 const NOMES_IMPOSTO = new Set([
@@ -62,7 +64,7 @@ async function guiasNovas(supabase, clienteId, agora = new Date()) {
   const atual = competenciaAtual(agora)
   const guias = candidatas.filter((g) => !guiaPaga(g, hoje))
   const generica = guias.length < candidatas.length || guias.some((g) => deCompetenciaAnterior(g, atual))
-  return { guias, generica }
+  return { guias: await completarRecalculos(supabase, guias), generica }
 }
 
 async function guiasPendentesDeEntrega(supabase, clienteId) {
@@ -148,7 +150,7 @@ function mensagemAviso(cliente, lista, link, { generica = false, documentos = []
     .localeCompare(String(b.vencimento_guia || b.obrigacoes?.vencimento || '9999')))
   for (const g of ordenadas) {
     const venc = g.vencimento_guia || g.obrigacoes?.vencimento
-    const comp = g.obrigacoes?.competencia
+    const comp = referenciaDe(g) // no recálculo, o imposto e a competência da guia
     const partes = [`• *${tituloGuia(g)}*${comp ? ` (${comp})` : ''}`]
     if (venc) partes.push(`vence ${fmtData(venc)}`)
     if (g.valor_guia != null) partes.push(Number(g.valor_guia).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))

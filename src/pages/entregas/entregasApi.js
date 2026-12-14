@@ -7,6 +7,7 @@
 // escritório em netlify/functions/entregas-enviar.js; colunas em
 // supabase-schema-central-entregas.sql.
 import { supabase, cabecalhosFunctions } from '../../lib/supabase'
+import { dadosDaGuia, ehRecalculo } from '../../lib/recalculo'
 import { travarEntrega } from '../../lib/travaEmpresa'
 
 // "10/2026" → ['2026-11-01', '2026-12-01'] (mês seguinte à competência)
@@ -77,6 +78,8 @@ export async function listarGuias(competencia) {
       ...d,
       titulo: d.obrigacoes?.titulo || d.obrigacoes?.tipo
         || (d.parcelamentos ? `Parcelamento ${d.parcelamentos.origem || ''}`.trim() : d.tipo_documento_sugerido || d.tarefas?.titulo || d.nome_arquivo),
+      // recálculo: imposto e competência impressos na guia
+      dados_guia: ehRecalculo(d.obrigacoes) ? dadosDaGuia(d) : '',
       vencimento: d.vencimento_guia || d.obrigacoes?.vencimento || null,
       // de onde veio a guia, quando não é de uma obrigação/parcelamento
       origem: d.obrigacoes || d.parcelamentos ? null : d.tarefas ? `tarefa: ${d.tarefas.titulo}` : 'anexo avulso',

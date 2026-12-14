@@ -330,8 +330,11 @@ function LinhaObrigacao({ o, acoes }) {
   const [rotulo, classe] = STATUS_ROTULO[o.status] || STATUS_ROTULO.pendente
   const daGuia = acoes.vencimentoGuia(o.id)
   const vencimento = daGuia || o.vencimento
+  const dadosGuia = acoes.dadosGuiaDe(o)
   return (<>
-    <span style={{ flex: '1 1 140px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={o.titulo || o.tipo}>{o.titulo || o.tipo}</span>
+    <span style={{ flex: '1 1 140px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={[o.titulo || o.tipo, dadosGuia].filter(Boolean).join(' — ')}>
+      {o.titulo || o.tipo}{dadosGuia && <b style={{ color: 'var(--accent)', marginLeft: 6 }}>{dadosGuia}</b>}
+    </span>
     {vencimento && (
       <span style={{ fontSize: 11.5, color: 'var(--text3)', whiteSpace: 'nowrap' }}
         title={daGuia ? `Vencimento da guia anexada${o.vencimento && o.vencimento !== daGuia ? ` (a obrigação previa ${dataBR(o.vencimento)})` : ''}` : 'Vencimento da obrigação (ainda sem guia anexada)'}>

@@ -5,16 +5,18 @@
 // marcado (entregasAgendadas.js). Devolve { status, corpo } (status HTTP).
 
 const { enviarDocumento, numeroWhatsapp } = require('./whatsapp')
+const { ehRecalculo, completarRecalculos, referenciaDe } = require('./dadosGuia')
 
 const resposta = (status, corpo) => ({ status, corpo })
 
 async function entregarGuia(supabase, { documentoId, destino: destinoPedido = null, incluirPrint = false }) {
   try {
-    const { data: doc, error } = await supabase.from('documentos')
+    const { data: salvo, error } = await supabase.from('documentos')
       .select('*, clientes(id, nome, telefone, whatsapp_entrega), obrigacoes(cliente_id, titulo, tipo, competencia), parcelamentos(cliente_id, origem, descricao, nome_devedor, whatsapp_envio, conta, ultimo_print_path, ultimo_print_em)')
       .eq('id', documentoId).maybeSingle()
     if (error) throw error
-    if (!doc?.storage_path) return resposta(404, { error: 'Guia não encontrada.' })
+    if (!salvo?.storage_path) return resposta(404, { error: 'Guia não encontrada.' })
+    const [doc] = await completarRecalculos(supabase, [salvo])
     // parcelamento avulso (sem empresa): vai para o número informado ou o salvo no parcelamento
     if (!doc.clientes && !doc.parcelamentos) return resposta(400, { error: 'A guia não está ligada a uma empresa.' })
 
@@ -70,12 +72,12 @@ const ehDocumento = (doc) => !doc.obrigacoes && !doc.parcelamentos && doc.valor_
   && String(doc.storage_path || '').startsWith('tarefas-robo/')
 
 function legenda(doc) {
-  const comp = doc.obrigacoes?.competencia
+  const ref = referenciaDe(doc)
   if (ehDocumento(doc)) {
     return `Olá! Segue o documento *${doc.tipo_documento_sugerido || doc.nome_arquivo || 'Documento'}* de *${doc.clientes?.nome || ''}*.`
   }
   const linhas = [
-    `Olá! Segue a guia *${tituloGuia(doc)}*${comp ? ` (competência ${comp})` : ''} de *${doc.clientes?.nome || doc.parcelamentos?.nome_devedor || ''}*.`,
+    `Olá! Segue a guia *${tituloGuia(doc)}*${ref ? ` (${ehRecalculo(doc.obrigacoes) ? '' : 'competência '}${ref})` : ''} de *${doc.clientes?.nome || doc.parcelamentos?.nome_devedor || ''}*.`,
   ]
   if (doc.valor_guia != null) linhas.push(`💰 Valor: ${Number(doc.valor_guia).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`)
   if (doc.vencimento_guia) {
@@ -108,4 +110,4 @@ function nomeArquivo(doc) {
   return /\.[a-z0-9]{2,4}$/i.test(base) ? base : `${base}.pdf`
 }
 
-module.exports = { entregarGuia }
+module.exports = { entregarGuia, legenda }

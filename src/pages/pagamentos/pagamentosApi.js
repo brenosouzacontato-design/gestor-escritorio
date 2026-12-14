@@ -5,6 +5,7 @@
 // netlify/functions/lib/comprovantePagamento.js) ou na mão, com
 // justificativa. Schema: supabase-schema-comprovantes-pagamento.sql.
 import { supabase } from '../../lib/supabase';
+import { referenciaDe } from '../../lib/recalculo';
 import { travarOutraEmpresa } from '../../lib/travaEmpresa';
 
 const BUCKET = 'documentos';
@@ -59,7 +60,7 @@ export async function listarGuiasPendentes(clienteId) {
   if (!clienteId) return [];
   const { data, error } = await supabase
     .from('documentos')
-    .select('id, nome_arquivo, storage_path, valor_guia, vencimento_guia, created_at, tipo_documento_sugerido, obrigacoes!inner(titulo, tipo, competencia, vencimento, cliente_id)')
+    .select('*, obrigacoes!inner(titulo, tipo, competencia, vencimento, cliente_id)')
     .eq('status', 'confirmado')
     .eq('obrigacoes.cliente_id', clienteId)
     .not('obrigacao_id', 'is', null)
@@ -71,7 +72,7 @@ export async function listarGuiasPendentes(clienteId) {
     .map((d) => ({
       id: d.id,
       titulo: d.obrigacoes.titulo || d.obrigacoes.tipo,
-      competencia: d.obrigacoes.competencia || null,
+      competencia: referenciaDe(d.obrigacoes, d),
       valor: d.valor_guia != null ? Number(d.valor_guia) : null,
       vencimento: d.vencimento_guia || d.obrigacoes.vencimento || null,
       storagePath: d.storage_path,
@@ -207,7 +208,7 @@ export async function darBaixaManual({ guiaId, dataPagamento, valorPago, justifi
 export async function listarBaixas({ limite = 150 } = {}) {
   const { data, error } = await supabase
     .from('documentos')
-    .select('id, pago_em, valor_pago, valor_guia, comprovante_path, comprovante_nome, baixa_manual, baixa_justificativa, baixa_por, baixa_registrada_em, obrigacoes!inner(titulo, tipo, competencia, cliente_id, clientes(nome))')
+    .select('*, obrigacoes!inner(titulo, tipo, competencia, cliente_id, clientes(nome))')
     .not('pago_em', 'is', null)
     .order('pago_em', { ascending: false })
     .limit(limite);
@@ -217,7 +218,7 @@ export async function listarBaixas({ limite = 150 } = {}) {
     clienteId: d.obrigacoes.cliente_id,
     clienteNome: d.obrigacoes.clientes?.nome || '—',
     titulo: d.obrigacoes.titulo || d.obrigacoes.tipo,
-    competencia: d.obrigacoes.competencia,
+    competencia: referenciaDe(d.obrigacoes, d),
     pagoEm: d.pago_em,
     valorPago: d.valor_pago != null ? Number(d.valor_pago) : null,
     valorGuia: d.valor_guia != null ? Number(d.valor_guia) : null,

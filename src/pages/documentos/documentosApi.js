@@ -146,7 +146,7 @@ export async function listarDocumentos() {
 export async function listarDocumentosPorCliente(clienteId) {
   const { data, error } = await supabase
     .from('documentos')
-    .select('*, obrigacoes(titulo), etapas_obrigacao(nome), tarefas(titulo)')
+    .select('*, obrigacoes(titulo, tipo), etapas_obrigacao(nome), tarefas(titulo)')
     .eq('cliente_id', clienteId)
     .order('created_at', { ascending: false });
   if (error) throw error;

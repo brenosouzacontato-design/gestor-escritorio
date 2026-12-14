@@ -336,7 +336,7 @@ function LinhaGuiaGrupo({ g, acoes, onAbrir }) {
       <button type="button" onClick={onAbrir} title="Abrir o painel da empresa"
         style={{ flex: '1 1 220px', minWidth: 0, textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit' }}>
         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text1)' }}>
-          {g.titulo} <span style={{ fontWeight: 500, color: 'var(--text3)' }}>{g.competencia}</span>
+          {g.titulo} <span style={{ fontWeight: 500, color: 'var(--text3)' }}>{g.referencia}</span>
         </div>
         <div style={{ fontSize: 11, color: 'var(--text2)', display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><LayersIcon size={10} /> {g.empresa}</span>

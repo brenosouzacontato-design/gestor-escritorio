@@ -14,6 +14,7 @@ import ModalLembrete from '../../components/ModalLembrete'
 import { ModalAtribuir } from '../andamento/modaisObrigacao'
 import { listarLembretesPorItens } from '../andamento/lembretesApi'
 import { listarDocumentosPorCliente, anexarDocumentoAoItem, abrirLinkAssinado, substituirAnexoDoItem, definirExibicaoPainel, proximaExibicaoPainel, excluirDocumentoComJustificativa } from '../documentos/documentosApi'
+import { camposLidos, faltaLer, referenciaDe } from '../../lib/recalculo'
 import { extrairValorGuia, marcarGuiaPaga } from '../painel/painelApi'
 
 const feita = (o) => o.status === 'concluido' || o.status === 'nao_aplica'
@@ -51,13 +52,13 @@ export function useAcoesEmpresa(cliente, obrigacaoIds, tarefaIds) {
   const [lendo, setLendo] = useState(() => new Set())
   useEffect(() => {
     const ids = new Set(obrigacaoIds)
-    const pendentes = anexos.filter((d) => ids.has(d.obrigacao_id) && 'valor_guia_extraido_em' in d && !d.valor_guia_extraido_em
+    const pendentes = anexos.filter((d) => ids.has(d.obrigacao_id) && faltaLer(d, d.obrigacoes)
       && /pdf/i.test(d.tipo_mime || d.nome_arquivo || '') && !lendo.has(d.id)).slice(0, 6)
     if (!pendentes.length) return
     setLendo((l) => new Set([...l, ...pendentes.map((d) => d.id)]))
     pendentes.forEach((d) => extrairValorGuia(d.id)
       .then((r) => setAnexos((lista) => lista.map((a) => (a.id === d.id
-        ? { ...a, valor_guia: r.valor, vencimento_guia: r.vencimento, valor_guia_extraido_em: new Date().toISOString() } : a))))
+        ? { ...a, ...camposLidos(r) } : a))))
       .catch(() => {}))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anexos, chaveObrigacoes])
@@ -65,6 +66,8 @@ export function useAcoesEmpresa(cliente, obrigacaoIds, tarefaIds) {
   const anexosDoItem = (tipo, id) => anexos.filter((d) => (tipo === 'obrigacao' ? d.obrigacao_id : d.tarefa_id) === id)
   // vencimento da guia anexada (a mais recente que tem vencimento lido), ou null
   const vencimentoGuia = (obrigacaoId) => anexos.find((d) => d.obrigacao_id === obrigacaoId && d.vencimento_guia)?.vencimento_guia || null
+  // no recálculo: imposto e competência impressos na guia anexada
+  const dadosGuiaDe = (o) => referenciaDe(o, anexosDoItem('obrigacao', o.id), null)
   const vencimentoDe = (o) => vencimentoGuia(o.id) || o.vencimento || null
   const lembreteDoItem = (tipo, id) => lembretes.find((l) => (tipo === 'obrigacao' ? l.obrigacao_id : l.tarefa_id) === id)
 
@@ -156,7 +159,7 @@ export function useAcoesEmpresa(cliente, obrigacaoIds, tarefaIds) {
   )
 
   return {
-    anexosDoItem, lembreteDoItem, vencimentoGuia, vencimentoDe, baixar, excluir, ocupado, modais,
+    anexosDoItem, lembreteDoItem, vencimentoGuia, vencimentoDe, dadosGuiaDe, baixar, excluir, ocupado, modais,
     abrirAnexos: (tipo, item) => setAnexoAlvo({ tipo, item }),
     abrirLembrete: (tipo, item) => setLembreteAlvo({
       [tipo === 'obrigacao' ? 'obrigacaoId' : 'tarefaId']: item.id, titulo: item.titulo || item.tipo, lembrete: lembreteDoItem(tipo, item.id),
