@@ -6,7 +6,7 @@
 //
 // - O nDPS é reservado e gravado ANTES de qualquer chamada HTTP; o XML assinado fica na nota e é
 //   reaproveitado em qualquer reenvio (mesmo Id, mesmo dhEmi).
-// - Timeout/erro de rede/5xx → indeterminada. Antes de reenviar, SEMPRE consulta GET /dps/{id}:
+// - Timeout/erro de rede/5xx → indeterminada (menos E1000 com E2404 na consulta: rejeitada). Antes de reenviar, SEMPRE consulta GET /dps/{id}:
 //   se a NFS-e existe, vira autorizada; só reenvia se a Sefin responder que não existe (E2404).
 
 const { carregarGabarito, montarDps, idDps, momentoEmissao } = require('./dps')
@@ -16,6 +16,7 @@ const { ErroRede, descomprimir, ok } = require('./sefin')
 const { resolverEnderecoTomador } = require('./enderecoTomador')
 
 const CODIGO_DPS_INEXISTENTE = 'E2404'
+const CODIGO_CALCULADORA = 'E1000'
 // Procura de número livre na série (ver pularNumerosUsados)
 const PRAZO_NUMERO_LIVRE_MS = 4000
 const CONSULTAS_POR_VEZ = 10
@@ -28,6 +29,7 @@ const EXPLICACOES = {
   E0207: 'O CPF do tomador não existe na Receita Federal.',
   E0234: 'Faltou o endereço do tomador na DPS. Informe na nota o endereço com número e CEP (ex.: "Rua Tal, 150, Centro, CEP 30100-000"), use "Copiar para corrigir" e emita a cópia.',
   E0714: 'A Sefin não validou a assinatura digital (XML alterado depois de assinado, certificado ou forma canônica divergente).',
+  E1000: 'A calculadora de IBS/CBS da Sefin recusou ou falhou. A nota não foi emitida. Confira o endereço do tomador (com número e CEP) e os códigos de IBS/CBS da empresa; se estiverem certos, pode ser instabilidade: tente mais tarde.',
   E2404: 'A Sefin não tem NFS-e gerada para esta DPS.',
   RNG9999: 'Erro não catalogado na Sefin (geralmente problema de formato do envio).',
 }
@@ -255,7 +257,7 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
       const detalhe = alertas.length ? mensagemErros(errosDaResposta({ status: 200, dados: { erros: alertas } })) : ''
       return autorizar(nota, r.dados.chaveAcesso, r.dados.nfseXmlGZipB64, detalhe)
     }
-    if (r.status >= 500 || ok(r)) {
+    if ((r.status >= 500 && !(await recusadaPelaCalculadora(r, nota))) || ok(r)) {
       const msg = `Resposta inesperada da Sefin: ${mensagemErros(errosDaResposta(r))}`
       await repo.mudarEstado(notaId, 'enviada', 'indeterminada', msg, { mensagem_sefin: msg }, usuario)
       return { estado: 'indeterminada', mensagem: msg }
@@ -268,6 +270,19 @@ function criarEmissor({ repo, empresa, certificado, cliente, usuario = null, bus
     } catch (e) { if (!(e instanceof ErroRede)) throw e }
     await repo.mudarEstado(notaId, 'enviada', 'rejeitada', msg, { mensagem_sefin: msg }, usuario)
     return { estado: 'rejeitada', mensagem: msg }
+  }
+
+  // E1000 vem com HTTP 5xx, mas é recusa: a calculadora de IBS/CBS para a emissão antes de gerar a NFS-e.
+  // Só vale com a confirmação da Sefin de que nada foi gerado (E2404); sem ela, a nota fica indeterminada.
+  async function recusadaPelaCalculadora(r, nota) {
+    if (!errosDaResposta(r).some(([c]) => c === CODIGO_CALCULADORA)) return false
+    try {
+      const c = await cliente.consultarDps(nota.id_dps)
+      return c.status === 404 && errosDaResposta(c).some(([codigo]) => codigo === CODIGO_DPS_INEXISTENTE)
+    } catch (e) {
+      if (!(e instanceof ErroRede)) throw e
+      return false
+    }
   }
 
   // DPS como seria enviada (próximo número da série), sem reservar nem gravar nada.

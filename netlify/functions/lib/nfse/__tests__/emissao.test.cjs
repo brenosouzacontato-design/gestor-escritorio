@@ -217,6 +217,45 @@ test('erro 500 fica indeterminada e depois reconsulta e reenvia', async () => {
   assert.equal(contar(sefin, 'POST /nfse'), 2)
 })
 
+// Caso L.C. Consultoria (14/12/2026): E1000 com HTTP 5xx deixava a nota presa em "sem resposta"
+const E1000 = [500, { erros: [{ Codigo: 'E1000', Descricao: 'A calculadora integrada ao sistema NFS-e retornou o seguinte erro: "{0}".' }] }]
+
+test('E1000 sem NFS-e gerada: rejeitada e pode ser corrigida', async () => {
+  const { repo, sefin, emissor, a } = await ambiente()
+  sefin.post = [E1000]
+  const r = await emissor.emitir(a)
+  assert.equal(r.estado, 'rejeitada')
+  assert.match(r.mensagem, /E1000.*endereço do tomador/)
+  const nova = await copiarNota(repo, EMPRESA, a, HOJE)
+  assert.equal((await emissor.emitir(nova)).estado, 'autorizada')
+})
+
+test('E1000 em nota que já estava indeterminada: reconsultar libera a correção', async () => {
+  const { sefin, emissor, a } = await ambiente()
+  sefin.post = ['timeout', E1000]
+  assert.equal((await emissor.emitir(a)).estado, 'indeterminada')
+  assert.equal((await emissor.emitir(a)).estado, 'rejeitada')
+})
+
+test('E1000 sem confirmação da consulta: continua indeterminada', async () => {
+  const { sefin, emissor, a } = await ambiente()
+  sefin.post = [E1000]
+  sefin.getDps = ['ok', 'timeout'] // a 1ª é a procura de número livre
+  assert.equal((await emissor.emitir(a)).estado, 'indeterminada')
+})
+
+test('E1000 com NFS-e gerada: não rejeita; a reconsulta acha a nota', async () => {
+  const { repo, sefin, emissor, a } = await ambiente()
+  const id = 'DPS315460624761925000017800900000000000000001'
+  sefin.post = [E1000]
+  const original = sefin.emitidas
+  sefin.getDps = { length: 1, shift: () => { if (sefin.enviados.length) original[id] = CHAVE } }
+  assert.equal((await emissor.emitir(a)).estado, 'indeterminada')
+  assert.equal((await emissor.emitir(a)).estado, 'autorizada')
+  assert.equal((await repo.obterNota(a)).chave_acesso, CHAVE)
+  assert.equal(contar(sefin, 'POST /nfse'), 1)
+})
+
 test('dois cliques ao mesmo tempo: só um envio', async () => {
   const { sefin, emissor, a } = await ambiente()
   const resultados = await Promise.allSettled([emissor.emitir(a), emissor.emitir(a)])
