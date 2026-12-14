@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { PlusIcon, Trash2Icon, CalculatorIcon, SendIcon, FileDownIcon, AlertTriangleIcon, RefreshCwIcon } from 'lucide-react'
+import { CheckCircle2Icon, PlusIcon, Trash2Icon, CalculatorIcon, SendIcon, FileDownIcon, AlertTriangleIcon, RefreshCwIcon } from 'lucide-react'
 import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import { chamarIntegra as chamar } from './integraApi'
@@ -209,6 +209,7 @@ function Segregacao({ d, catalogo }) {
 function Conferencia({ resultado, empresa, catalogo, tributos, onTransmitir, onFechar, indo }) {
   const { declaracao: d, avisos = [] } = resultado
   const [certo, setCerto] = useState(false)
+  const [baixar, setBaixar] = useState(true)
   return (
     <div style={{ ...caixa, background: 'var(--surface2)' }}>
       <b style={{ fontSize: 14 }}>Confira antes de transmitir</b>
@@ -227,8 +228,11 @@ function Conferencia({ resultado, empresa, catalogo, tributos, onTransmitir, onF
       <label style={{ display: 'block', fontSize: 12, margin: '12px 0' }}>
         <input type="checkbox" checked={certo} onChange={(e) => setCerto(e.target.checked)} /> Conferi a receita e a segregação. Depois de transmitida, só dá para corrigir com retificadora.
       </label>
+      <label style={{ display: 'block', fontSize: 12, margin: '12px 0' }}>
+        <input type="checkbox" checked={baixar} onChange={(e) => setBaixar(e.target.checked)} /> Ao terminar, anexar a declaração, o recibo e o DAS na atividade PGDAS de {paBr(d.pa)} e dar baixa.
+      </label>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn btn-accent" disabled={!certo || indo} onClick={() => onTransmitir(d)}><SendIcon size={14} /> {indo ? 'Transmitindo…' : 'Transmitir à Receita'}</button>
+        <button className="btn btn-accent" disabled={!certo || indo} onClick={() => onTransmitir(d, baixar)}><SendIcon size={14} /> {indo ? 'Transmitindo…' : 'Transmitir à Receita'}</button>
         <button className="btn" disabled={indo} onClick={onFechar}>Voltar e corrigir</button>
       </div>
     </div>
@@ -266,13 +270,24 @@ export default function PgdasDeclaracao({ clientes, onGuia }) {
   const retirar = () => fazer('retirar', async () => { setBase(await chamar('pgdas_retirar', { cliente_id: clienteId })); escolher('') })
 
   const gerarDas = async (d) => { const r = await chamar('pgdas_das', { id: d.id }); onGuia(); return r }
-  const transmitir = (d) => fazer('transmitir', async () => {
+  // → texto com o que ficou pendente ('' = baixa dada)
+  const darBaixa = async (d) => {
+    const r = await chamar('pgdas_baixar', { id: d.id })
+    if (r.baixada) show(`Atividade PGDAS de ${paBr(d.pa)} baixada, com os documentos anexados`)
+    return r.avisos.join(' ')
+  }
+  const transmitir = (d, baixar) => fazer('transmitir', async () => {
     try {
       const r = await chamar('pgdas_transmitir', { id: d.id })
       if (r.erro) { setErro(r.erro); if (!r.recusada) setResultado(null); return }
       setResultado(null)
       show('Declaração transmitida')
-      if (d.total > 0) await gerarDas(d).catch((e) => setErro(`Declaração transmitida, mas o DAS não saiu: ${e.message} Use "Gerar DAS" na lista.`))
+      const pendencias = []
+      // abaixo de R$ 10,00 a Receita não emite o DAS
+      if (d.total >= 10) await gerarDas(d).catch((e) => pendencias.push(`O DAS não saiu: ${e.message} Use "Gerar DAS" na lista.`))
+      if (baixar) pendencias.push(await darBaixa(d).catch((e) => `A baixa na atividade não foi feita: ${e.message}`))
+      const texto = pendencias.filter(Boolean).join(' ')
+      if (texto) setErro(`Declaração transmitida. ${texto}`)
     } catch (e) {
       // a resposta se perdeu no caminho: a lista mostra o estado real
       setResultado(null)
@@ -330,6 +345,7 @@ export default function PgdasDeclaracao({ clientes, onGuia }) {
               <tbody>{lista.map((d) => {
                 const semResposta = d.status === 'transmitindo' || d.status === 'incerta'
                 const enviados = Object.keys(d.documentos || {}).length
+                const baixada = d.anexada && d.atividade?.status === 'concluido'
                 const prontos = Object.keys(d.arquivos || {}).length + (d.guia_id ? 1 : 0)
                 return (
                   <tr key={d.id}>
@@ -347,7 +363,10 @@ export default function PgdasDeclaracao({ clientes, onGuia }) {
                         {(!d.arquivos?.declaracao || !d.arquivos?.recibo) && <button className="btn btn-sm" disabled={!!indo} onClick={() => naLinha(d, 'pgdas_pdfs')}><RefreshCwIcon size={12} /> Buscar PDFs</button>}
                         {d.guia_id ? <button className="btn btn-sm" disabled={!!indo} onClick={() => abrir('arquivo', { id: d.guia_id })}><FileDownIcon size={12} /> DAS</button>
                           : d.total !== 0 && <button className="btn btn-sm" disabled={!!indo} onClick={() => fazer(d.id, async () => { await gerarDas(d); await recarregar() })}>Gerar DAS</button>}
-                        {prontos > 0 && <button className="btn btn-sm" disabled={!!indo || enviados >= prontos} onClick={() => naLinha(d, 'pgdas_enviar_documentos', () => 'Enviado para Documentos')}><SendIcon size={12} /> {enviados >= prontos ? 'Em Documentos' : 'Enviar para Documentos'}</button>}
+                        {d.ambiente === 'producao' && (baixada
+                          ? <span style={{ fontSize: 11, color: 'var(--accent)', alignSelf: 'center' }}><CheckCircle2Icon size={12} /> Atividade baixada</span>
+                          : <button className="btn btn-sm" disabled={!!indo} onClick={() => fazer(d.id, async () => { const falta = await darBaixa(d); await recarregar(); if (falta) throw new Error(falta) })}><CheckCircle2Icon size={12} /> Anexar e dar baixa</button>)}
+                        {prontos > 0 && !baixada && <button className="btn btn-sm" disabled={!!indo || enviados >= prontos} onClick={() => naLinha(d, 'pgdas_enviar_documentos', () => 'Enviado para Documentos')}><SendIcon size={12} /> {enviados >= prontos ? 'Em Documentos' : 'Enviar para Documentos'}</button>}
                       </>}
                     </div></td>
                   </tr>
