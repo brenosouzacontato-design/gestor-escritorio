@@ -4,6 +4,7 @@
 // e os cartões "Vencidos / A vencer". Usadas pelo painel de cada empresa
 // (PainelCompartilhadoPage.jsx) e pela aba Consolidado do painel de grupo
 // (ConsolidadoGrupo.jsx) — os números das duas telas saem da mesma conta.
+import { dadosDaGuia, ehRecalculo, referenciaDe } from '../../lib/recalculo.js';
 
 // Mesmo fallback de PainelClientePage.jsx pra obrigações legadas sem
 // tipo_obrigacao_id, mais reconhecimento pelo nome (FGTS, DARF etc. nem
@@ -98,6 +99,7 @@ export function guiasDetalhadas(anexo) {
       return {
         id: a.id,
         nome: a.nome_arquivo || 'Guia',
+        dadosGuia: dadosDaGuia(a),
         parcela: a.parcela_numero ?? null,
         vencimento,
         dias: diasParaVencer(vencimento),
@@ -141,6 +143,9 @@ export function montarGuias({ impostos, anexos, gerenciais, gerenciaisPorComp = 
         id: o.id,
         titulo: o.titulo || o.tipo,
         competencia: o.competencia || competencia,
+        // o que aparece ao lado do título: no recálculo, o imposto e a competência da guia anexada
+        referencia: referenciaDe(o, anexo?.arquivos?.length ? anexo.arquivos : anexo, o.competencia || competencia),
+        recalculo: ehRecalculo(o),
         area: o.departamentos?.nome || null,
         vencimento,
         // vencida + concluída = o escritório já deu baixa, não é alerta
@@ -184,7 +189,7 @@ export function montarGuias({ impostos, anexos, gerenciais, gerenciaisPorComp = 
       return guia;
     });
   if (semMovimento && !impostos.some((o) => ehDas(o) && (!o.competencia || o.competencia === competencia))) {
-    guias.push({ id: 'das-sem-movimento', titulo: 'DAS — Simples Nacional', competencia, area: 'Fiscal',
+    guias.push({ id: 'das-sem-movimento', titulo: 'DAS — Simples Nacional', competencia, referencia: competencia, area: 'Fiscal',
       vencimento: null, dias: null, concluida: true, semMovimento: true, valor: null, anexo: null });
   }
   return guias.sort((a, b) => (a.vencimento || '9999-99-99').localeCompare(b.vencimento || '9999-99-99'));

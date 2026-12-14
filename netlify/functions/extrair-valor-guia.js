@@ -1,12 +1,12 @@
 // netlify/functions/extrair-valor-guia.js
 //
 // Recebe { documentoId } de um documento já anexado (tabela documentos),
-// baixa o arquivo do Storage, lê valor e vencimento da guia com a IA
-// (lib/extrairValorGuia.js) e grava em documentos.valor_guia /
-// vencimento_guia. Chamado pela nova versão do painel do cliente
+// lê valor, vencimento, imposto e competência da guia com a IA e grava no
+// documento (lib/dadosGuia.js). Chamado pela nova versão do painel do cliente
 // (PainelCompartilhadoPage.jsx) pras guias que ainda não têm valor — cada
 // documento é lido UMA vez só (valor_guia_extraido_em marca a tentativa,
-// mesmo quando a IA não acha valor), então abrir o painel de novo não gera
+// mesmo quando a IA não acha valor; a de recálculo lida antes de existirem
+// imposto/competência é lida mais uma vez), então abrir o painel de novo não gera
 // nova chamada. Um documento por requisição pra caber no timeout da função.
 //
 // Quem pode chamar: o escritório logado ou o cliente do painel (x-painel-token),
@@ -15,7 +15,7 @@
 // Variáveis de ambiente: ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY
 
 const { createClient } = require('@supabase/supabase-js');
-const { extrairValorGuia } = require('./lib/extrairValorGuia');
+const { faltaLer, lerGuia } = require('./lib/dadosGuia');
 const { usuarioEscritorio, chamadaInterna, clienteDoPainel, modoEstrito, negar } = require('./lib/autenticacao');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -34,7 +34,7 @@ exports.handler = async (event) => {
   try {
     const { data: doc, error: errDoc } = await supabase
       .from('documentos')
-      .select('id, cliente_id, storage_path, nome_arquivo, tipo_mime, valor_guia, vencimento_guia, valor_guia_extraido_em')
+      .select('*, obrigacoes(titulo, tipo)')
       .eq('id', documentoId)
       .maybeSingle();
     if (errDoc) throw errDoc;
@@ -51,32 +51,19 @@ exports.handler = async (event) => {
     }
 
     // já lido antes — devolve o que tem, sem chamar a IA de novo
-    if (doc.valor_guia_extraido_em) {
-      return resposta(200, { documentoId, valor: doc.valor_guia, vencimento: doc.vencimento_guia, cache: true });
-    }
+    if (!faltaLer(doc)) return resposta(200, { ...dados(doc), cache: true });
 
-    const { data: arquivo, error: errArquivo } = await supabase.storage.from('documentos').download(doc.storage_path);
-    if (errArquivo) throw errArquivo;
-    const arquivoBase64 = Buffer.from(await arquivo.arrayBuffer()).toString('base64');
-
-    const extraido = await extrairValorGuia({
-      arquivoBase64,
-      mimeType: doc.tipo_mime || arquivo.type || 'application/pdf',
-      filename: doc.nome_arquivo,
-      apiKey: process.env.ANTHROPIC_API_KEY,
-    });
-
-    const { error: errUpdate } = await supabase
-      .from('documentos')
-      .update({ valor_guia: extraido.valor, vencimento_guia: extraido.vencimento, valor_guia_extraido_em: new Date().toISOString() })
-      .eq('id', documentoId);
-    if (errUpdate) throw errUpdate;
-
-    return resposta(200, { documentoId, valor: extraido.valor, vencimento: extraido.vencimento, observacao: extraido.observacao });
+    const lido = await lerGuia(supabase, doc);
+    return resposta(200, { ...dados(lido), observacao: lido.observacao });
   } catch (e) {
     return resposta(500, { error: e.message });
   }
 };
+
+const dados = (doc) => ({
+  documentoId: doc.id, valor: doc.valor_guia, vencimento: doc.vencimento_guia,
+  tributo: doc.guia_tributo ?? null, competencia: doc.guia_competencia ?? null,
+});
 
 function resposta(statusCode, body) {
   return { statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };

@@ -109,3 +109,16 @@ test('obrigação com várias guias: uma linha por guia e o total no cabeçalho'
   assert.equal(simples.guiasDetalhe, undefined);
   assert.equal(simples.valor, 310.5);
 });
+
+test('recálculo mostra o imposto e a competência da guia anexada, não a da obrigação', () => {
+  const o = { id: 'r', titulo: 'RECALCULO PGDAS', competencia: '12/2026', status: 'pendente' };
+  const g1 = { id: 'g1', obrigacao_id: 'r', guia_tributo: 'DAS Simples Nacional', guia_competencia: '08/2026' };
+  const g2 = { ...g1, id: 'g2', guia_competencia: '09/2026' };
+  const ref = (docs) => montarGuias({ impostos: [o], anexos: anexosPorObrigacao(docs), gerenciais: null }, '12/2026')[0];
+  assert.equal(ref([g1]).referencia, 'DAS Simples Nacional 08/2026');
+  assert.equal(ref([g1]).competencia, '12/2026'); // as contas do painel seguem pela obrigação
+  assert.equal(ref([g1, g2]).referencia, 'DAS Simples Nacional 08/2026 · DAS Simples Nacional 09/2026');
+  assert.equal(ref([]).referencia, null);
+  const fgts = montarGuias({ impostos: [{ id: 'f', titulo: 'FGTS', competencia: '11/2026' }], anexos: {}, gerenciais: null }, '11/2026')[0];
+  assert.equal(fgts.referencia, '11/2026');
+});
