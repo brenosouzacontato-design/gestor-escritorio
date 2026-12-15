@@ -58,7 +58,10 @@ export default function ClienteFormModal({ onClose, cliente = null }) {
       ? await updateCliente(cliente.id, dados)
       : await addCliente(dados)
     setLoading(false)
-    if (error) { show('Erro ao salvar cliente'); return }
+    if (error) {
+      show(error.code === '23505' ? 'Esse CNPJ já está cadastrado. Se a empresa foi excluída, restaure em Clientes › Excluídas.' : 'Erro ao salvar cliente')
+      return
+    }
     show(isEdit ? 'Cliente atualizado' : 'Cliente cadastrado')
     onClose()
   }

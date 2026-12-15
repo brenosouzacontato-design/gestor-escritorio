@@ -121,11 +121,8 @@ export default function Obrigacoes() {
 
   const handleExcluirCliente = async (clienteId) => {
     try {
-      await supabase.from('obrigacoes').delete().eq('cliente_id', clienteId)
-      await supabase.from('tarefas').delete().eq('cliente_id', clienteId)
-      await supabase.from('clientes').delete().eq('id', clienteId)
-      await deleteCliente?.(clienteId)
-      await fetchObrigacoes()
+      const { error } = await deleteCliente(clienteId)
+      if (error) throw error
       show('Empresa excluída')
     } catch(e) { show('Erro ao excluir: ' + e.message) }
     setConfirmExcluir(null)

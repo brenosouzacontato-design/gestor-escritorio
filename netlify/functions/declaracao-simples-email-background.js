@@ -9,11 +9,13 @@
 // de uma function síncrona. Corpo: { declaracoes: [{ clienteId, documentoIds }] }
 // — documentoIds em ordem de preferência (declaração, depois extrato): para
 // em quem a IA conseguir ler. Só a própria aplicação chama (x-segredo-interno).
-// O resultado fica na observacao_ia do documento.
+// O resultado fica na observacao_ia do documento. Também aceita { pgdas: [id] }:
+// declarações transmitidas pelo gestor (lib/serpro/pgdasPainel.js).
 
 const { createClient } = require('@supabase/supabase-js')
 const { exigirEscritorio } = require('./lib/autenticacao')
 const { carregarDeclaracaoNoPainel } = require('./lib/declaracaoSimplesPainel')
+const { lerNoPainel } = require('./lib/serpro/pgdasPainel')
 const { lerNome } = require('./lib/folhaEmail')
 
 const BUCKET = 'documentos'
@@ -22,18 +24,27 @@ const API_KEY = process.env.ANTHROPIC_API_KEY
 exports.handler = async (event) => {
   if (await exigirEscritorio(event, 'declaracao-simples-email-background', { sempre: true })) return
 
-  let declaracoes
+  let declaracoes, pgdas
   try {
-    ({ declaracoes } = JSON.parse(event.body || '{}'))
+    ({ declaracoes = [], pgdas = [] } = JSON.parse(event.body || '{}'))
   } catch {
     console.error('declaracao-simples-email-background: corpo inválido')
     return
   }
-  if (!Array.isArray(declaracoes) || !declaracoes.length) return
+  if (!Array.isArray(declaracoes) || !Array.isArray(pgdas) || !(declaracoes.length + pgdas.length)) return
 
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+
+  // transmitidas pelo gestor (simples_declaracoes.id)
+  for (const id of pgdas) {
+    try {
+      await lerNoPainel(supabase, id, { apiKey: API_KEY })
+    } catch (e) {
+      console.error(`declaracao-simples-email-background: declaração ${id}:`, e.message)
+    }
+  }
 
   for (const { clienteId, documentoIds } of declaracoes) {
     for (const id of documentoIds || []) {

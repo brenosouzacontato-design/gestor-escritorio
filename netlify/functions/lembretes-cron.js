@@ -33,8 +33,8 @@ exports.handler = async () => {
     .from('lembretes')
     .select(`
       id, mensagem, tarefa_id,
-      obrigacoes(titulo, tipo, clientes(nome)),
-      tarefas(titulo, clientes(nome))
+      obrigacoes(titulo, tipo, clientes(nome, ativo)),
+      tarefas(titulo, clientes(nome, ativo))
     `)
     .eq('enviado', false)
     .lte('data_hora', new Date().toISOString())
@@ -46,6 +46,7 @@ exports.handler = async () => {
 
   for (const l of lembretes || []) {
     const item = l.obrigacoes || l.tarefas
+    if (item?.clientes?.ativo === false) continue // empresa excluída
     const titulo = item?.titulo || item?.tipo || 'Item'
     const cliente = item?.clientes?.nome
     const texto = `🔔 *Lembrete*\n${titulo}${cliente ? `\n👤 ${cliente}` : ''}${l.mensagem ? `\n${l.mensagem}` : ''}`
@@ -97,7 +98,7 @@ async function avisarLicencas(agora = new Date()) {
   const limite = new Date(Date.parse(`${hoje}T12:00:00Z`) + 400 * 86400000).toISOString().slice(0, 10)
   const { data, error } = await supabase
     .from('licencas')
-    .select('*, clientes(nome)')
+    .select('*, clientes(nome, ativo)')
     .eq('arquivada', false)
     .not('data_validade', 'is', null)
     .lte('data_validade', limite)
@@ -107,6 +108,7 @@ async function avisarLicencas(agora = new Date()) {
   }
   let enviados = 0
   for (const l of data || []) {
+    if (l.clientes?.ativo === false) continue // empresa excluída
     const p = licencas.avisosPendentes(l, hoje)
     if (!p.enviar) continue
     const campos = { avisos_enviados: [...new Set([...(l.avisos_enviados || []), ...p.marcar])] }

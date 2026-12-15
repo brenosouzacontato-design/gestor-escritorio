@@ -8,6 +8,7 @@ const { horarioDeSilencio, numeroWhatsapp } = require('./whatsapp')
 const { quando, quandoBR } = require('./nfse/agendamentos')
 const { entregarGuia } = require('./entregaGuia')
 const { entregarPainel } = require('./entregaPainel')
+const { empresaExcluida } = require('./empresaExcluida')
 
 const MAX_DIAS_FRENTE = 180
 // "processando" há mais que isso: o envio caiu no meio (pode ou não ter saído)
@@ -122,7 +123,8 @@ async function executar(db, { agora = () => new Date(), orcamentoMs = 12 * 60 * 
 
     let fim
     try {
-      const motivo = await jaEntregue(db, a, deps)
+      const excluida = await empresaExcluida(db, a.cliente_id)
+      const motivo = excluida ? `${excluida} foi excluída do gestor.` : await jaEntregue(db, a, deps)
       if (motivo) fim = { situacao: 'cancelada', mensagem: motivo }
       else {
         const envio = a.tipo === 'guia'

@@ -31,11 +31,12 @@ const BUCKET = 'documentos';
 export async function listarParcelamentos() {
   const { data, error } = await supabase
     .from('parcelamentos')
-    .select('*, clientes(id, nome, cnpj)')
+    .select('*, clientes(id, nome, cnpj, ativo)')
     .order('created_at', { ascending: false });
   if (error) throw error;
 
-  const ids = (data || []).map((p) => p.id);
+  const ativos = (data || []).filter((p) => p.clientes?.ativo !== false); // sem empresas excluídas
+  const ids = ativos.map((p) => p.id);
   let guias = [];
   if (ids.length) {
     const { data: docs, error: errDocs } = await supabase
@@ -48,7 +49,7 @@ export async function listarParcelamentos() {
   }
   const porParc = {};
   for (const g of guias) (porParc[g.parcelamento_id] ||= []).push(g);
-  return (data || []).map((p) => ({ ...p, guias: porParc[p.id] || [] }));
+  return ativos.map((p) => ({ ...p, guias: porParc[p.id] || [] }));
 }
 
 export { enviarGuia } from '../entregas/entregasApi';

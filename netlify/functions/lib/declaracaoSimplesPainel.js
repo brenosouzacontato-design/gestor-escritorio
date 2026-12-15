@@ -5,13 +5,14 @@
 // em dados_gerenciais_simples — o mesmo resultado do upload em Fechamento
 // (painelApi.uploadDeclaracaoSimples). Usado pelo grupo Documentos do WhatsApp
 // (documento-processar-background.mjs) e pelas guias do e-mail do OneFlow
-// (declaracao-simples-email-background.js).
+// (declaracao-simples-email-background.js), também para a declaração transmitida
+// pelo gestor (lib/serpro/pgdasPainel.js, que passa os valores `oficiais`).
 
 const { extrairDeclaracaoSimples } = require('./extrairDeclaracaoSimples')
 
 // Lê e grava. → { clienteId, competencia, extraido, historico } ou lança erro.
 // Sem nenhum número lido, lança erro com `naoEhDeclaracao = true`.
-async function carregarDeclaracaoNoPainel(supabase, { base64, nomeArquivo, storagePath, clienteId = null, clientes = null, apiKey, competenciaPadrao = null }) {
+async function carregarDeclaracaoNoPainel(supabase, { base64, nomeArquivo, storagePath, clienteId = null, clientes = null, apiKey, competenciaPadrao = null, oficiais = null }) {
   const extraido = await extrairDeclaracaoSimples({
     pdfBase64: base64, filename: nomeArquivo, clientes: clienteId ? null : clientes, apiKey,
   })
@@ -20,6 +21,8 @@ async function carregarDeclaracaoNoPainel(supabase, { base64, nomeArquivo, stora
     e.naoEhDeclaracao = true
     throw e
   }
+  // valores que já vieram da Receita valem mais que a leitura do PDF
+  for (const [campo, valor] of Object.entries(oficiais || {})) if (valor !== null) extraido[campo] = valor
   const cliente = clienteId || extraido.clienteId
   if (!cliente) {
     const e = new Error('empresa não identificada na declaração.')

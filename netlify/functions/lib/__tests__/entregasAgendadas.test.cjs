@@ -106,3 +106,12 @@ test('trava: guia ligada à obrigação de outra empresa não é enviada', async
   assert.equal(r.status, 409)
   assert.match(r.corpo.error, /é de outra/)
 })
+
+test('empresa excluída depois de agendar: não envia e cancela', async () => {
+  const db = novoBanco([guia()])
+  db.tabelas.clientes[0].ativo = false
+  const d = deps()
+  const r = await executar(db, { agora: () => brt(15, 9), deps: d })
+  assert.deepStrictEqual([r.canceladas, d.envios.length, db.tabelas.entregas_agendadas[0].situacao], [1, 0, 'cancelada'])
+  assert.match(db.tabelas.entregas_agendadas[0].mensagem, /excluída/)
+})

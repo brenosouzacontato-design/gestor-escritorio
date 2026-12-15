@@ -280,3 +280,16 @@ test('WhatsApp: prévia do agendamento MEI', () => {
   assert.match(t, /robô MEI/)
   assert.doesNotMatch(t, /Homologação/)
 })
+
+test('empresa excluída do gestor: a nota agendada não é emitida e o motivo fica no agendamento', async () => {
+  const id = '44444444-4444-4444-8444-444444444444'
+  const db = criarSupabaseFalso({ tabelas: {
+    clientes: [{ id: CLIENTE, nome: 'Alfa', ativo: false }],
+    nfse_agendamentos: [{ id, cliente_id: CLIENTE, tipo: 'nfse', situacao: 'agendada', executar_em: '2026-01-01T12:00:00Z' }],
+  } })
+  let emitiu = false
+  const r = await ag.executarPendentes({ db, emitir: async () => { emitiu = true } })
+  const { data: [a] } = await db.from('nfse_agendamentos').select('*').eq('id', id)
+  assert.deepEqual([emitiu, r.erros, a.situacao], [false, 1, 'erro'])
+  assert.match(a.mensagem, /Alfa foi excluída/)
+})
