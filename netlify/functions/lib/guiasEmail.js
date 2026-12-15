@@ -11,7 +11,7 @@
 
 const gmail = require('./gmail')
 const { importarArquivos, semReenvios, religarPendentes, declaracoesParaPainel, IGNORAR } = require('./folhaEmail')
-const { cabecalhoInterno } = require('./autenticacao')
+const { dispararBackground } = require('./dispararBackground')
 
 const MARCADOR = 'Gestor/Importado'
 const BUSCA = `from:noreply@omie.com.br has:attachment -label:"${MARCADOR}" newer_than:45d`
@@ -88,25 +88,6 @@ async function mandarDeclaracoesParaPainel(itens) {
   } catch (e) {
     console.error('guiasEmail: declaração do Simples não foi para o painel:', e.message)
     marcar('falhou')
-  }
-}
-
-// O Netlify responde 202 na hora e a background roda sozinha (até 15 min).
-async function dispararBackground(nome, corpo) {
-  const base = (process.env.URL || '').replace(/\/+$/, '')
-  if (!base) throw new Error('endereço do site desconhecido (variável URL do Netlify).')
-  const ctrl = new AbortController()
-  const t = setTimeout(() => ctrl.abort(), 5000)
-  try {
-    const resp = await fetch(`${base}/.netlify/functions/${nome}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...cabecalhoInterno() },
-      body: JSON.stringify(corpo),
-      signal: ctrl.signal,
-    })
-    if (!resp.ok) throw new Error(`a leitura da declaração não começou (${resp.status}).`)
-  } finally {
-    clearTimeout(t)
   }
 }
 

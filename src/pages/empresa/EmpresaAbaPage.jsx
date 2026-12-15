@@ -5,6 +5,7 @@
 // Nada de lógica nova de dados: cada módulo é a tela de sempre com `clienteFixo`.
 // Tudo acontece dentro da aba: nenhum botão daqui abre outra aba do app.
 import { useEffect, useMemo, useState } from 'react'
+import { BotaoExcluirEmpresa } from '../../components/ExcluirEmpresa'
 import {
   ListChecksIcon, MonitorIcon, SettingsIcon, SendIcon, FileSignatureIcon, LayersIcon, BanknoteIcon, CalculatorIcon,
   ClipboardCheckIcon, CheckSquareIcon, PaperclipIcon, PlusIcon, ChevronLeftIcon, ChevronRightIcon,
@@ -162,7 +163,7 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
       case 'painel': return <PainelCompartilhadoPage key={competencia} clienteId={clienteId} competencia={competencia} admin />
       case 'cadastro': return (
         <ClienteDetalhe cliente={cliente} tarefas={tarefas.filter((t) => t.cliente_id === clienteId)}
-          fechamentos={fechamentos.filter((f) => f.cliente_id === clienteId)} onAddTarefa={() => onAddTarefa(clienteId)} />
+          fechamentos={fechamentos.filter((f) => f.cliente_id === clienteId)} onAddTarefa={() => onAddTarefa(clienteId)} onExcluida={onFecharAba} />
       )
       case 'entregas': return <CentralEntregasPage clienteFixo={clienteId} />
       case 'nfse': return <NfseEmissaoPage clienteFixo={clienteId} />
@@ -197,6 +198,7 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
           </button>
           <button type="button" className="btn btn-sm btn-accent" onClick={() => onAddTarefa(clienteId)}><PlusIcon size={14} /> Tarefa</button>
           <GuiasEmailOneflow onConcluido={() => setRecarregarGuias((n) => n + 1)} />
+          <BotaoExcluirEmpresa cliente={cliente} onExcluida={onFecharAba} />
         </div>
       </div>
 

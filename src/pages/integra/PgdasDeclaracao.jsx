@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2Icon, PlusIcon, Trash2Icon, CalculatorIcon, SendIcon, FileDownIcon, AlertTriangleIcon, RefreshCwIcon } from 'lucide-react'
+import { CheckCircle2Icon, PlusIcon, Trash2Icon, CalculatorIcon, SendIcon, FileDownIcon, AlertTriangleIcon, RefreshCwIcon, PanelTopOpenIcon } from 'lucide-react'
 import { useToast } from '../../components/shared'
 import EmpresaCombobox from '../../components/EmpresaCombobox'
 import { chamarIntegra as chamar } from './integraApi'
@@ -281,8 +281,9 @@ export default function PgdasDeclaracao({ clientes, onGuia }) {
       const r = await chamar('pgdas_transmitir', { id: d.id })
       if (r.erro) { setErro(r.erro); if (!r.recusada) setResultado(null); return }
       setResultado(null)
-      show('Declaração transmitida')
+      show(r.declaracao?.painel === 'carregando' ? 'Declaração transmitida e levada ao painel do cliente' : 'Declaração transmitida')
       const pendencias = []
+      if (['parcial', 'falhou'].includes(r.declaracao?.painel)) pendencias.push('O painel do cliente não foi atualizado por completo: use "Levar ao painel" na lista.')
       // abaixo de R$ 10,00 a Receita não emite o DAS
       if (d.total >= 10) await gerarDas(d).catch((e) => pendencias.push(`O DAS não saiu: ${e.message} Use "Gerar DAS" na lista.`))
       if (baixar) pendencias.push(await darBaixa(d).catch((e) => `A baixa na atividade não foi feita: ${e.message}`))
@@ -366,6 +367,10 @@ export default function PgdasDeclaracao({ clientes, onGuia }) {
                         {d.ambiente === 'producao' && (baixada
                           ? <span style={{ fontSize: 11, color: 'var(--accent)', alignSelf: 'center' }}><CheckCircle2Icon size={12} /> Atividade baixada</span>
                           : <button className="btn btn-sm" disabled={!!indo} onClick={() => fazer(d.id, async () => { const falta = await darBaixa(d); await recarregar(); if (falta) throw new Error(falta) })}><CheckCircle2Icon size={12} /> Anexar e dar baixa</button>)}
+                        {d.ambiente === 'producao' && d.arquivos?.declaracao && (d.no_painel === 'completo'
+                          ? <span style={{ fontSize: 11, color: 'var(--accent)', alignSelf: 'center' }}><CheckCircle2Icon size={12} /> No painel do cliente</span>
+                          : <button className="btn btn-sm" disabled={!!indo} title={d.no_painel ? 'Faturamento e DAS já estão no painel; falta o RBT12 e a alíquota (a leitura leva cerca de 1 minuto)' : 'Grava faturamento, RBT12, alíquota, DAS e o PDF no painel do cliente'}
+                              onClick={() => naLinha(d, 'pgdas_painel', () => 'Levada ao painel do cliente. RBT12 e alíquota entram em cerca de 1 minuto')}><PanelTopOpenIcon size={12} /> {d.no_painel ? 'Completar painel' : 'Levar ao painel'}</button>)}
                         {prontos > 0 && !baixada && <button className="btn btn-sm" disabled={!!indo || enviados >= prontos} onClick={() => naLinha(d, 'pgdas_enviar_documentos', () => 'Enviado para Documentos')}><SendIcon size={12} /> {enviados >= prontos ? 'Em Documentos' : 'Enviar para Documentos'}</button>}
                       </>}
                     </div></td>

@@ -10,6 +10,7 @@
 
 const em = require('./emissao')
 const p = require('./pgdas')
+const { levarAoPainel } = require('./pgdasPainel')
 
 const { ErroHttp, uuid, ambiente } = em
 const ESPERA_CONFERIR_MS = 2 * 60 * 1000
@@ -59,15 +60,17 @@ async function guardarPdfs(sb, d, pdfs) {
     if (error) console.error('[pgdas] pdf', tipo, error.message)
     else arquivos[tipo] = caminho
   }
-  return mudar(sb, d.id, { arquivos })
+  const salva = await mudar(sb, d.id, { arquivos })
+  // chegou o PDF da declaração: vai para o painel do cliente
+  return pdfs.declaracao && arquivos.declaracao ? { ...salva, painel: await levarAoPainel(sb, salva) } : salva
 }
 
 // ---------------------------------------------------------------- empresas liberadas
 async function empresas(sb) {
-  const lista = await ok(sb.from('simples_empresas').select('cliente_id, regime, modelo, clientes(nome, cnpj)'))
+  const lista = await ok(sb.from('simples_empresas').select('cliente_id, regime, modelo, clientes(nome, cnpj, ativo)'))
   return {
     atividades: p.ATIVIDADES, tributos: p.TRIBUTOS,
-    empresas: lista.map((e) => ({ cliente_id: e.cliente_id, regime: e.regime, modelo: e.modelo, nome: e.clientes?.nome, cnpj: e.clientes?.cnpj }))
+    empresas: lista.filter((e) => e.clientes?.ativo !== false).map((e) => ({ cliente_id: e.cliente_id, regime: e.regime, modelo: e.modelo, nome: e.clientes?.nome, cnpj: e.clientes?.cnpj }))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')),
   }
 }
@@ -91,9 +94,10 @@ async function listar(sb, { cliente_id }) {
   const entregues = lista.filter((d) => d.status === 'transmitida')
   if (!entregues.length) return { declaracoes: lista }
   const ids = entregues.flatMap((d) => Object.values(d.documentos || {}))
-  const [obrigacoes, docs] = await Promise.all([
+  const [obrigacoes, docs, painel] = await Promise.all([
     atividadesPgdas(sb, cliente.id, [...new Set(entregues.map((d) => periodoBr(d.pa)))]),
     ids.length ? ok(sb.from('documentos').select('id, obrigacao_id').in('id', ids)) : [],
+    ok(sb.from('dados_gerenciais_simples').select('storage_path, rbt12').eq('cliente_id', cliente.id).in('competencia', [...new Set(entregues.map((d) => periodoBr(d.pa)))])),
   ])
   return {
     declaracoes: lista.map((d) => {
@@ -101,7 +105,8 @@ async function listar(sb, { cliente_id }) {
       const doMes = obrigacoes.filter((o) => o.competencia === periodoBr(d.pa))
       const meus = docs.filter((x) => Object.values(d.documentos || {}).includes(x.id))
       const prontos = Object.keys(d.arquivos || {}).length + (d.guia_id ? 1 : 0)
-      return { ...d, atividade: doMes.length === 1 ? doMes[0] : null, anexada: prontos > 0 && meus.length >= prontos && meus.every((x) => x.obrigacao_id) }
+      const noPainel = painel.find((x) => x.storage_path && x.storage_path === (d.arquivos || {}).declaracao)
+      return { ...d, no_painel: noPainel ? (noPainel.rbt12 === null ? 'parcial' : 'completo') : null, atividade: doMes.length === 1 ? doMes[0] : null, anexada: prontos > 0 && meus.length >= prontos && meus.every((x) => x.obrigacao_id) }
     }),
   }
 }
@@ -202,6 +207,17 @@ async function buscar(sb, { cliente_id, periodo }, quem) {
     }).select('*'))
   }
   return { declaracao: await guardarPdfs(sb, d, r.pdfs) }
+}
+
+// Declaração de antes desta função, ou leitura que falhou
+async function painel(sb, { id }) {
+  const d = await linha(sb, id)
+  if (d.status !== 'transmitida' || !(d.arquivos || {}).declaracao) throw new ErroHttp(400, 'Falta o PDF da declaração. Use "Buscar PDFs" antes.')
+  if (d.ambiente !== 'producao') throw new ErroHttp(400, 'Declaração da demonstração (dados simulados) não vai para o painel.')
+  const r = await levarAoPainel(sb, d)
+  if (r === 'falhou') throw new ErroHttp(500, 'Não consegui gravar no painel do cliente. Tente de novo.')
+  if (!r) throw new ErroHttp(409, 'Há uma declaração mais nova desse período: é ela que vale no painel.')
+  return { painel: r }
 }
 
 async function das(sb, { id }, quem) {
@@ -306,7 +322,7 @@ const ACOES = {
   pgdas_empresas: empresas, pgdas_liberar: liberar, pgdas_retirar: retirar, pgdas_listar: listar,
   pgdas_simular: simular, pgdas_transmitir: transmitir, pgdas_conferir: conferir, pgdas_pdfs: pdfs,
   pgdas_buscar: buscar, pgdas_das: das, pgdas_arquivo: arquivo, pgdas_enviar_documentos: enviarDocumentos,
-  pgdas_baixar: baixar,
+  pgdas_baixar: baixar, pgdas_painel: painel,
 }
 
 module.exports = { ACOES }

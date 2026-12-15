@@ -3,6 +3,7 @@ import { ArrowLeftIcon, PlusIcon, CheckIcon, Trash2Icon, PencilIcon, RefreshCwIc
 import { useStore } from '../store'
 import { Avatar, StatusDots, DeptChip, ErpBadge, PriDot, fmtDate, isOverdue, clientTaskStatus, useToast } from '../components/shared'
 import ClienteFormModal from '../components/ClienteFormModal'
+import { BotaoExcluirEmpresa, EmpresasExcluidas } from '../components/ExcluirEmpresa'
 import { supabase } from '../lib/supabase'
 import { listarDepartamentos, listarTiposObrigacao, listarTiposObrigacaoExcluidos, definirTiposObrigacaoExcluidos } from './andamento/andamentoApi'
 import { NovaObrigacaoModal, ModalObrigacoesLote } from './andamento/modaisObrigacao'
@@ -50,9 +51,9 @@ export default function Clientes({ onAddTarefa, selectedId, onSelect, onAbrirAba
     [clientes, busca, carteira]
   )
 
-  if (selectedId) {
-    const cliente = clientes.find(c => c.id === selectedId)
-    if (!cliente) return null
+  // empresa excluída (ou lista ainda carregando): cai na lista
+  const cliente = selectedId ? clientes.find(c => c.id === selectedId) : null
+  if (cliente) {
     return (
       <ClienteDetalhe
         cliente={cliente}
@@ -127,13 +128,15 @@ export default function Clientes({ onAddTarefa, selectedId, onSelect, onAbrirAba
         )
       })}
 
+      <EmpresasExcluidas />
+
       {showForm && <ClienteFormModal onClose={() => setShowForm(false)} />}
     </div>
   )
 }
 
 // Exportado: também aparece dentro da aba da empresa (EmpresaAbaPage), sem o voltar.
-export function ClienteDetalhe({ cliente, tarefas, fechamentos, onBack, onAddTarefa, onAbrirAba }) {
+export function ClienteDetalhe({ cliente, tarefas, fechamentos, onBack, onAddTarefa, onAbrirAba, onExcluida }) {
   const toggleTarefa = useStore(s => s.toggleTarefa)
   const deleteTarefa = useStore(s => s.deleteTarefa)
   const fetchTarefas = useStore(s => s.fetchTarefas)
@@ -202,6 +205,7 @@ export function ClienteDetalhe({ cliente, tarefas, fechamentos, onBack, onAddTar
         <button className="btn btn-icon btn-ghost" onClick={() => setShowEdit(true)}>
           <PencilIcon size={16} />
         </button>
+        <BotaoExcluirEmpresa cliente={cliente} onExcluida={onBack || onExcluida} />
       </div>
 
       {cliente.observacoes && (

@@ -59,13 +59,36 @@ export const useStore = create((set, get) => ({
   },
 
   deleteCliente: async (id) => {
-    const { error } = await supabase.from('clientes').update({ ativo: false }).eq('id', id)
-    if (!error) set(s => ({ clientes: s.clientes.filter(c => c.id !== id) }))
+    const { error } = await supabase.from('clientes').update({ ativo: false, updated_at: new Date().toISOString() }).eq('id', id)
+    // some com ela na hora, junto das tarefas e obrigações (o histórico fica no banco)
+    if (!error) set(s => ({
+      clientes: s.clientes.filter(c => c.id !== id),
+      tarefas: s.tarefas.filter(t => t.cliente_id !== id),
+      obrigacoes: s.obrigacoes.filter(o => o.cliente_id !== id),
+    }))
+    return { error }
+  },
+
+  fetchClientesExcluidos: async () => {
+    const { data, error } = await supabase
+      .from('clientes').select('id, nome, cnpj, regime, updated_at').eq('ativo', false).order('nome')
+    return { data: data || [], error }
+  },
+
+  restaurarCliente: async (id) => {
+    const { error } = await supabase
+      .from('clientes').update({ ativo: true, updated_at: new Date().toISOString() }).eq('id', id)
+    if (!error) await Promise.all([get().fetchClientes(), get().fetchTarefas(), get().fetchObrigacoes()])
     return { error }
   },
 
   syncEmpresasOneFlow: async (empresas) => {
     if (!empresas?.length) return { error: 'Nenhuma empresa recebida' }
+    // quem já está no cadastro não entra de novo, mesmo com o CNPJ gravado com
+    // pontuação: sem isso uma empresa excluída voltava na sincronização
+    const { data: cadastro, error: errCadastro } = await supabase.from('clientes').select('cnpj')
+    if (errCadastro) return { error: errCadastro }
+    const cadastrados = new Set((cadastro || []).map(c => String(c.cnpj || '').replace(/\D/g, '')))
     const registros = empresas
       .filter(e => e.cnpj)
       .map(e => ({
@@ -78,7 +101,7 @@ export const useStore = create((set, get) => ({
       }))
     const { data, error } = await supabase
       .from('clientes')
-      .upsert(registros, { onConflict: 'cnpj', ignoreDuplicates: true })
+      .upsert(registros.filter(r => !cadastrados.has(r.cnpj)), { onConflict: 'cnpj', ignoreDuplicates: true })
       .select()
     console.log('syncEmpresasOneFlow result:', data?.length, 'error:', JSON.stringify(error))
 
@@ -112,9 +135,9 @@ export const useStore = create((set, get) => ({
   fetchTarefas: async () => {
     const { data, error } = await supabase
       .from('tarefas')
-      .select('*, clientes(nome, cnpj)')
+      .select('*, clientes(nome, cnpj, ativo)')
       .order('vencimento', { ascending: true, nullsFirst: false })
-    if (!error) set({ tarefas: data || [] })
+    if (!error) set({ tarefas: (data || []).filter(t => t.clientes?.ativo !== false) })
   },
 
   addTarefa: async (tarefa) => {
@@ -175,7 +198,7 @@ export const useStore = create((set, get) => ({
     for (let de = 0; ; de += PAGINA) {
       const { data, error } = await supabase
         .from('obrigacoes')
-        .select('*, clientes(nome), tipos_obrigacao(dias_lembrete)')
+        .select('*, clientes(nome, ativo), tipos_obrigacao(dias_lembrete)')
         .order('competencia', { ascending: false })
         .order('id', { ascending: true })
         .range(de, de + PAGINA - 1)
@@ -183,7 +206,7 @@ export const useStore = create((set, get) => ({
       todas.push(...(data || []))
       if (!data || data.length < PAGINA) break
     }
-    set({ obrigacoes: todas })
+    set({ obrigacoes: todas.filter(o => o.clientes?.ativo !== false) }) // sem as de empresas excluídas
   },
 
   upsertObrigacao: async (obrigacao) => {

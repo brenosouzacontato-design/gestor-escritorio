@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { XIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, BarChart3Icon, Share2Icon, EyeIcon, FileIcon, DownloadIcon, FileTextIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon, CalculatorIcon, ListChecksIcon, ArrowLeftIcon } from 'lucide-react'
 import { useStore } from '../store'
+import { useExcluirEmpresa } from '../components/ExcluirEmpresa'
 import { DeptChip, PriDot, fmtDate, isOverdue, useToast } from '../components/shared'
 import { supabase } from '../lib/supabase'
 import { chavePainel, urlPublica } from '../lib/linksPublicos'
@@ -157,7 +158,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
   const tarefas         = useStore(s => s.tarefas)
   const fetchObrigacoes = useStore(s => s.fetchObrigacoes)
   const fetchTarefas    = useStore(s => s.fetchTarefas)
-  const deleteCliente   = useStore(s => s.deleteCliente)
+  const excluirEmpresa  = useExcluirEmpresa()
   const { show }        = useToast()
 
   // Competência única do app (store): o Painel e esta tela mudam o mesmo valor.
@@ -516,10 +517,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
   // Soft-delete (marca ativo=false) — obrigações/tarefas/lançamentos já
   // gerados continuam existindo, só a empresa some das listagens.
   const handleDeleteCliente = async (c) => {
-    if (!window.confirm(`Excluir "${c.nome}"? A empresa deixa de aparecer nas listagens (histórico de lançamentos e obrigações é preservado).`)) return
-    setDrawer(null)
-    const { error } = await deleteCliente(c.id)
-    show?.(error ? `Erro: ${error.message}` : `"${c.nome}" excluída`)
+    if (await excluirEmpresa(c)) setDrawer(null)
   }
 
   // Mudar status da obrigação diretamente via supabase + refetch

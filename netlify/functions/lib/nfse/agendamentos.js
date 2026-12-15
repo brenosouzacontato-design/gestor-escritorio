@@ -12,6 +12,7 @@
 
 const { hojeBrasilia } = require('./validador')
 const recorrentes = require('./recorrentes')
+const { empresaExcluida } = require('../empresaExcluida')
 
 const TIPOS = ['periodo', 'avulsa']
 const MAX_DIAS_FRENTE = 400
@@ -251,6 +252,8 @@ async function executarPendentes({ db, emitir, enviar, avisar = null, agora = ()
 
     let fim
     try {
+      const excluida = await empresaExcluida(db, ag.cliente_id)
+      if (excluida) throw new Error(`${excluida} foi excluída do gestor: a nota não foi emitida. Restaure a empresa em Clientes › Excluídas para emitir.`)
       if (ag.tipo === 'mei') {
         // MEI: a nota vai para a fila do robô do Emissor Nacional, que emite e manda o PDF ao cliente
         const nova = await enfileirarMei(db, ag)

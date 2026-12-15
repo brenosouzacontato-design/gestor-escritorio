@@ -90,7 +90,7 @@ test('respostas: transmissão, índice e tipo de erro', () => {
 
 // ---------------------------------------------------------------- fluxo, com banco e SERPRO de mentira
 function bancoFalso() {
-  const t = { simples_empresas: [{ cliente_id: 'c', regime: 'competencia' }], simples_declaracoes: [], documentos: [], integra_guias: [], obrigacoes: [], etapas_obrigacao: [], historico_obrigacao: [] }
+  const t = { simples_empresas: [{ cliente_id: 'c', regime: 'competencia' }], simples_declaracoes: [], documentos: [], integra_guias: [], obrigacoes: [], etapas_obrigacao: [], historico_obrigacao: [], dados_gerenciais_simples: [] }
   let n = 0
   const from = (nome) => {
     const filtros = []; let op = 'select'; let corpo
@@ -200,6 +200,9 @@ test('baixa: anexa na atividade PGDAS do mês e só conclui com tudo pronto', as
 
     const [l] = (await x.ACOES.pgdas_listar(x.sb, { cliente_id: 'c' })).declaracoes
     assert.deepStrictEqual([l.anexada, l.atividade.id, l.atividade.status], [true, 'o1', 'concluido'])
+    assert.strictEqual(l.no_painel, null)
+    t.dados_gerenciais_simples = [{ cliente_id: 'c', competencia: '11/2026', storage_path: 'a', rbt12: 1 }]
+    assert.strictEqual((await x.ACOES.pgdas_listar(x.sb, { cliente_id: 'c' })).declaracoes[0].no_painel, 'completo')
     await x.ACOES.pgdas_baixar(x.sb, { id: ID }, 'eu') // repetir não duplica
     assert.strictEqual(t.documentos.length, 3)
 
