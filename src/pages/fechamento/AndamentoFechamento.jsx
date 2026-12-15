@@ -1,247 +1,366 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CheckIcon, InboxIcon, PauseIcon, XIcon } from 'lucide-react'
+import { guiasPorEmpresa } from '../../lib/trilhaFechamento'
 import {
-  CheckIcon, UserIcon, InboxIcon, CircleDashedIcon, HourglassIcon, CheckCircle2Icon,
-  ListChecksIcon, ClipboardCheckIcon, SendIcon, EyeIcon,
-} from 'lucide-react'
-import { useStore } from '../../store'
-import { trilhaEmpresa, guiasPorEmpresa } from '../../lib/trilhaFechamento'
-import {
-  pendenciasEmpresa, faltaEntregarEmpresa, ordenarAndamento, ORDENS_ANDAMENTO,
-  contagensFechamento, tarefaDaCompetencia, tomPendencia,
+  ETAPAS_FECHAMENTO, indiceEtapa, resumoEmpresa, ultimaMudanca, diasUteisDoMes, concluidasRecentes,
 } from '../../lib/andamentoFechamento'
 import { listarGuias } from '../entregas/entregasApi'
 
-// Visão em linha do Fechamento (única visão da tela, em Empresas.jsx): uma
-// linha por empresa com o status geral primeiro e, em seguida, quanto já foi
-// feito de atividades (tarefas), obrigações, documentos entregues ao cliente e
-// documentos que ele visualizou — ícone, contagem e uma barrinha de progresso.
-// A lista vem ordenada pelo status geral (a entregar, aguardando, entregue).
-// Clicar na linha abre a aba da empresa (EmpresaAbaPage).
+// Fechamento (única visão da tela, em Empresas.jsx), com uma régua só:
+//   A fazer → Em produção → Pronto → Entregue → Visto
+// calculada das obrigações da competência e das guias da Central de Entregas
+// (ver resumoEmpresa em src/lib/andamentoFechamento.js). "Aguardando cliente"
+// é um sinal de bloqueio, não uma etapa.
 //
-// Largura: a lista é um container (styles.css, .fech-*). Quando a tela fica
-// estreita (abas lado a lado, tablet), as colunas somem nesta ordem: docs
-// vistos, docs entregues, obrigações e ações; o status vira só o ícone. Nome da
-// empresa e atividades aparecem sempre.
+// Em cima, congelados: o ritmo do mês, o funil de etapas e os alertas — os
+// dois últimos filtram a lista ao clicar. Embaixo, rolando: a lista por empresa
+// (etapa, progresso, o que falta, última mudança) ou a matriz empresa ×
+// obrigação. Clicar numa empresa abre a aba dela.
 
-const CHAVE_ORDEM = 'fechamento-andamento-ordem'
+const CHAVE_VISAO = 'fechamento-visao'
+const MAX_FALTAM = 3
 
-const STATUS = {
-  a_entregar: { rotulo: 'A entregar', Icon: CircleDashedIcon },
-  aguardando_cliente: { rotulo: 'Aguardando cliente', Icon: HourglassIcon },
-  entregue: { rotulo: 'Entregue', Icon: CheckCircle2Icon },
-}
-
-const COLUNAS = [
-  { id: 'atividades', rotulo: 'Atividades', curto: 'Atividades', Icon: ListChecksIcon, classe: 'fech-c-at', frase: 'concluídas' },
-  { id: 'obrigacoes', rotulo: 'Obrigações', curto: 'Obrigações', Icon: ClipboardCheckIcon, classe: 'fech-c-ob', frase: 'concluídas' },
-  { id: 'docsEntregues', rotulo: 'Documentos entregues', curto: 'Docs entregues', Icon: SendIcon, classe: 'fech-c-de', frase: 'entregues ao cliente' },
-  { id: 'docsVistos', rotulo: 'Documentos visualizados', curto: 'Docs vistos', Icon: EyeIcon, classe: 'fech-c-dv', frase: 'visualizados pelo cliente' },
+const ALERTAS = [
+  { id: 'vencidas', rotulo: (n) => `${n === 1 ? 'obrigação vencida' : 'obrigações vencidas'}`, tom: 'vencida', conta: (l) => l.r.vencidas },
+  { id: 'breve', rotulo: () => 'vencem em até 3 dias', tom: 'breve', conta: (l) => l.r.breve },
+  { id: 'falhas', rotulo: (n) => `${n === 1 ? 'envio com falha' : 'envios com falha'}`, tom: 'falhou', conta: (l) => l.r.falhas },
+  { id: 'aguardando', rotulo: (n) => `${n === 1 ? 'empresa aguardando' : 'empresas aguardando'} cliente`, tom: 'aguardando', conta: (l) => (l.aguardando ? 1 : 0) },
+  { id: 'sem', rotulo: (n) => `${n === 1 ? 'empresa' : 'empresas'} sem obrigação`, tom: 'prazo', conta: (l) => (l.r.etapa == null ? 1 : 0) },
 ]
 
-function BotaoFiltro({ ativo, onClick, children, title }) {
-  return (
-    <button type="button" onClick={onClick} aria-pressed={ativo} title={title}
-      style={{ borderRadius: 99, padding: '5px 11px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
-        border: `1px solid ${ativo ? 'var(--text1)' : 'var(--border)'}`, background: ativo ? 'var(--text1)' : 'var(--surface)',
-        color: ativo ? 'var(--surface)' : 'var(--text2)' }}>
-      {children}
-    </button>
-  )
+// Texto da célula da matriz por estado (o tom vem da classe .fech-cel-<estado>)
+const CELULA = {
+  na: '—', pendente: 'Pendente', vencida: 'Vencida', concluida: 'Concluída',
+  pronta: 'Pronta', falhou: 'Falhou', enviada: 'Enviada', vista: 'Vista',
+}
+const DICA_CELULA = {
+  na: 'Não se aplica', concluida: 'Concluída, sem guia para enviar', pronta: 'Guia anexada, falta enviar ao cliente',
+  falhou: 'O envio da guia falhou', enviada: 'Guia enviada, o cliente ainda não abriu', vista: 'O cliente abriu a guia',
 }
 
-// Selo do status geral; na lista estreita fica só o ícone (.fech-status-rotulo some)
-function SeloStatus({ status, children }) {
-  const { rotulo, Icon } = STATUS[status] || STATUS.a_entregar
-  return (
-    <span className={`fech-status fech-st-${status}`} title={rotulo}>
-      <Icon size={15} aria-hidden="true" />
-      {children ?? <span className="fech-status-rotulo">{rotulo}</span>}
-    </span>
-  )
+// "hoje, 09:40" · "ontem, 17:02" · "12/12"
+function quandoCurto(iso, agora = new Date()) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const dia = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const dif = Math.round((dia(agora) - dia(d)) / 86400000)
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  if (dif === 0) return `hoje, ${hora}`
+  if (dif === 1) return `ontem, ${hora}`
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
 }
 
-// Ícone + contagem em cima, barrinha embaixo. Tudo feito: ícone de ok e só o total.
-function Progresso({ col, valor, detalhe }) {
-  const [feitas, total] = valor
-  const ok = total > 0 && feitas === total
-  const pct = total ? Math.round((feitas / total) * 100) : 0
-  const nivel = ok ? 'ok' : pct < 40 ? 'baixo' : 'meio'
-  const Icon = ok ? CheckCircle2Icon : col.Icon
-  const titulo = total === 0 ? `${col.rotulo}: nenhum na competência`
-    : `${col.rotulo}: ${feitas} de ${total} ${col.frase}${detalhe ? `\n${detalhe}` : ''}`
-  return (
-    <span className={`fech-prog ${col.classe}`} title={titulo}>
-      <span className={`fech-prog-num ${total === 0 ? 'vazio' : ''}`}>
-        <Icon size={18} strokeWidth={2.4} aria-hidden="true" className={ok ? 'fech-ok' : ''} />
-        {total === 0 ? '—' : ok ? total : `${feitas}/${total}`}
-      </span>
-      <span className="fech-barra" style={{ visibility: total ? 'visible' : 'hidden' }}>
-        <span className={`fech-barra-${nivel}`} style={{ width: `${pct}%` }} />
-      </span>
-    </span>
-  )
-}
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 
-export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusGeral, onAbrir, onMudarStatusGeral }) {
-  const tarefas = useStore((s) => s.tarefas || [])
+export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusGeral, entregaEm, onAbrir, onMudarStatusGeral }) {
   const [guias, setGuias] = useState([])
   const [erroGuias, setErroGuias] = useState(null)
-  const [ordem, setOrdem] = useState(() => (ORDENS_ANDAMENTO[localStorage.getItem(CHAVE_ORDEM)] ? localStorage.getItem(CHAVE_ORDEM) : 'venc'))
-  const [esconderFinalizadas, setEsconderFinalizadas] = useState(false)
-  const [soEntregaPendente, setSoEntregaPendente] = useState(false)
+  // Até as guias chegarem, obrigação concluída parece "entregue": os números esperam
+  const [guiasCarregadas, setGuiasCarregadas] = useState(false)
+  const [visao, setVisao] = useState(() => (localStorage.getItem(CHAVE_VISAO) === 'matriz' ? 'matriz' : 'lista'))
+  const [filtro, setFiltro] = useState(null) // { tipo: 'etapa' | 'alerta', id }
 
   useEffect(() => {
     let vivo = true
     setGuias([])
+    setGuiasCarregadas(false)
     listarGuias(compSel)
       .then((g) => { if (vivo) { setGuias(g); setErroGuias(null) } })
       .catch((e) => { if (vivo) setErroGuias(e.message) })
+      .finally(() => { if (vivo) setGuiasCarregadas(true) })
     return () => { vivo = false }
   }, [compSel])
+  useEffect(() => { setFiltro(null) }, [compSel])
 
-  const escolherOrdem = (id) => { setOrdem(id); try { localStorage.setItem(CHAVE_ORDEM, id) } catch { /* sem localStorage */ } }
+  const escolherVisao = (v) => { setVisao(v); try { localStorage.setItem(CHAVE_VISAO, v) } catch { /* sem localStorage */ } }
+  const alternarFiltro = (tipo, id) => setFiltro((f) => (f && f.tipo === tipo && f.id === id ? null : { tipo, id }))
 
   const linhas = useMemo(() => {
     const hoje = new Date()
     const porEmpresa = guiasPorEmpresa(guias)
-    const tarefasComp = tarefas.filter((t) => tarefaDaCompetencia(t, compSel))
     return rows.map(({ c }) => {
       const obs = obrigacoes.filter((o) => o.cliente_id === c.id && o.competencia === compSel)
-      const tfs = tarefasComp.filter((t) => t.cliente_id === c.id)
       const guiasEmp = porEmpresa[c.id] || []
       const status = statusGeral(c.id)
-      const trilha = trilhaEmpresa({ obrigacoes: obs, guias: guiasEmp, marcadoConcluido: status === 'entregue', aguardando: status === 'aguardando_cliente' })
+      const r = resumoEmpresa({ obrigacoes: obs, guias: guiasEmp, marcadoEntregue: status === 'entregue', hoje })
       return {
-        c, nome: c.nome, status, trilha,
-        pct: trilha.total > 0 ? Math.round((trilha.feitas / trilha.total) * 100) : 0,
-        pendencias: pendenciasEmpresa(obs, hoje),
-        faltaEntregar: faltaEntregarEmpresa(guiasEmp, hoje),
-        contagens: contagensFechamento({ obrigacoes: obs, tarefas: tfs, guias: guiasEmp }),
-        tarefasAbertas: tfs.filter((t) => !t.concluida).map((t) => t.titulo),
+        c, nome: c.nome, status, r, obs,
+        aguardando: status === 'aguardando_cliente',
+        ultima: ultimaMudanca({ obrigacoes: obs, guias: guiasEmp, statusEm: entregaEm?.get?.(c.id) }),
       }
     })
-  }, [rows, obrigacoes, tarefas, compSel, guias, statusGeral])
+  }, [rows, obrigacoes, compSel, guias, statusGeral, entregaEm])
 
-  const visiveis = useMemo(() => ordenarAndamento(
-    linhas.filter((l) => (!esconderFinalizadas || l.trilha.etapa < 4) && (!soEntregaPendente || l.faltaEntregar.length > 0)),
-    ordem,
-  ), [linhas, ordem, esconderFinalizadas, soEntregaPendente])
+  const passa = (l) => {
+    if (!filtro) return true
+    if (filtro.tipo === 'etapa') return l.r.etapa === filtro.id
+    return (ALERTAS.find((a) => a.id === filtro.id)?.conta(l) || 0) > 0
+  }
+  const ordemEtapa = (l) => (l.r.etapa == null ? 99 : indiceEtapa(l.r.etapa))
+  const visiveis = linhas.filter(passa).sort((a, b) =>
+    ordemEtapa(a) - ordemEtapa(b) || b.r.urgencia - a.r.urgencia
+    || (a.r.faltam[0]?.dias ?? Infinity) - (b.r.faltam[0]?.dias ?? Infinity)
+    || String(a.nome).localeCompare(String(b.nome)))
 
-  const porStatus = (s) => linhas.filter((l) => l.status === s).length
-  const comEntrega = linhas.filter((l) => l.faltaEntregar.length > 0).length
-  const somar = (id) => linhas.reduce(([f, t], l) => [f + l.contagens[id][0], t + l.contagens[id][1]], [0, 0])
-  const pctDe = (f, t) => (t ? `${Math.round((f / t) * 100)}%` : '—')
-  const [obFeitas, obTotal] = somar('obrigacoes')
-  const [atFeitas, atTotal] = somar('atividades')
-  const vencidas = linhas.reduce((n, l) => n + l.pendencias.filter((p) => tomPendencia(p) === 'vencida').length, 0)
+  // Ritmo do mês
+  const soma = (k) => linhas.reduce((s, l) => s + l.r[k], 0)
+  const total = soma('total')
+  const [diaUtil, diasUteis] = diasUteisDoMes(new Date())
+  const recentes = useMemo(() => concluidasRecentes(obrigacoes.filter((o) => o.competencia === compSel)), [obrigacoes, compSel])
+  const ritmo = [
+    { id: 'prontas', rotulo: 'prontas', valor: soma('prontas'), classe: 'fech-seg-pronta' },
+    { id: 'entregues', rotulo: 'enviadas ao cliente', valor: soma('entregues'), classe: 'fech-seg-enviada' },
+    { id: 'vistas', rotulo: 'vistas pelo cliente', valor: soma('vistas'), classe: 'fech-seg-vista' },
+  ]
+
+  const rotuloFiltro = !filtro ? '' : filtro.tipo === 'etapa'
+    ? ETAPAS_FECHAMENTO.find((e) => e.id === filtro.id)?.rotulo
+    : ALERTAS.find((a) => a.id === filtro.id)?.rotulo(2)
 
   if (rows.length === 0) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)', fontSize: 13, flex: 1 }}>Nenhuma empresa encontrada</div>
 
-  // Os painéis de cima (cards e filtros) ficam congelados; só a lista rola,
-  // com o cabeçalho das colunas preso no topo dela.
   return (
     <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div className="fech-topo">
-        <div className="fech-cards">
-          {Object.keys(STATUS).map((s) => {
-            const { rotulo, Icon } = STATUS[s]
+        <section className="fech-ritmo" aria-label="Ritmo do mês">
+          <div className="fech-ritmo-item">
+            <span className="fech-ritmo-rotulo">Ritmo do mês</span>
+            <b className="fech-ritmo-dia">Dia útil {diaUtil} de {diasUteis}</b>
+            <span className="fech-barra"><span className="fech-seg-tempo" style={{ width: `${pct(diaUtil, diasUteis)}%` }} /></span>
+            <small>{recentes.hoje} concluída{recentes.hoje !== 1 ? 's' : ''} hoje · {recentes.semana} em 7 dias</small>
+          </div>
+          {ritmo.map((m) => (
+            <div key={m.id} className="fech-ritmo-item" title={`${m.valor} de ${total} obrigações ${m.rotulo}`}>
+              <span><b className="fech-ritmo-pct">{guiasCarregadas || m.id === 'prontas' ? `${pct(m.valor, total)}%` : '…'}</b> <span className="fech-ritmo-nome">{m.rotulo}</span></span>
+              <span className="fech-barra"><span className={m.classe} style={{ width: `${pct(m.valor, total)}%` }} /></span>
+              <small>{m.valor} de {total} obrigações</small>
+            </div>
+          ))}
+        </section>
+
+        <div className="fech-funil" role="group" aria-label="Filtrar por etapa">
+          {ETAPAS_FECHAMENTO.map((e, i) => {
+            const ativo = filtro?.tipo === 'etapa' && filtro.id === e.id
+            const qtd = linhas.filter((l) => l.r.etapa === e.id).length
             return (
-              <div key={s} className={`fech-card fech-card-${s}`} title={`${rotulo}: ${porStatus(s)} de ${linhas.length} empresas`}>
-                <span className="fech-card-rotulo"><Icon size={12} aria-hidden="true" /> {rotulo}</span>
-                <b>{porStatus(s)}</b>
-                <small>de {linhas.length} empresas</small>
-              </div>
+              <button key={e.id} type="button" className={`fech-etapa ${ativo ? 'ativo' : ''}`} aria-pressed={ativo}
+                onClick={() => alternarFiltro('etapa', e.id)} title={`${e.rotulo}: ${e.desc}. Clique para filtrar.`}>
+                <span className="fech-etapa-nome"><i className={`fech-ponto fech-et-${e.id}`} />{i + 1} · {e.rotulo}</span>
+                <b>{guiasCarregadas ? qtd : '…'}</b>
+                <small>{e.desc}</small>
+              </button>
             )
           })}
-          <div className="fech-card" title="Empresas com guia da competência ainda não entregue ao cliente">
-            <span className="fech-card-rotulo"><SendIcon size={12} aria-hidden="true" /> Entrega pendente</span>
-            <b>{comEntrega}</b>
-            <small>empresas</small>
-          </div>
-          <div className="fech-card" title={`${obFeitas} de ${obTotal} obrigações concluídas${vencidas ? ` · ${vencidas} vencida(s)` : ''}`}>
-            <span className="fech-card-rotulo"><ClipboardCheckIcon size={12} aria-hidden="true" /> Obrigações</span>
-            <b>{pctDe(obFeitas, obTotal)}</b>
-            <small>{obFeitas}/{obTotal}{vencidas ? <span className="fech-card-alerta"> · {vencidas} vencida{vencidas > 1 ? 's' : ''}</span> : null}</small>
-          </div>
-          <div className="fech-card" title={`${atFeitas} de ${atTotal} atividades concluídas`}>
-            <span className="fech-card-rotulo"><ListChecksIcon size={12} aria-hidden="true" /> Atividades</span>
-            <b>{pctDe(atFeitas, atTotal)}</b>
-            <small>{atFeitas}/{atTotal}</small>
+        </div>
+
+        <div className="fech-alertas">
+          <span className="fech-alertas-rotulo">Atenção:</span>
+          {ALERTAS.map((a) => {
+            const qtd = linhas.reduce((s, l) => s + a.conta(l), 0)
+            if (!qtd && a.id === 'sem') return null
+            const ativo = filtro?.tipo === 'alerta' && filtro.id === a.id
+            return (
+              <button key={a.id} type="button" className={`fech-alerta fech-tom-${a.tom} ${ativo ? 'ativo' : ''} ${qtd ? '' : 'zerado'}`}
+                aria-pressed={ativo} disabled={!qtd} onClick={() => alternarFiltro('alerta', a.id)}>
+                {qtd} {a.rotulo(qtd)}
+              </button>
+            )
+          })}
+          {filtro && (
+            <button type="button" className="fech-alerta fech-limpar" onClick={() => setFiltro(null)}>
+              <XIcon size={12} /> Limpar filtro · {rotuloFiltro}
+            </button>
+          )}
+          <div className="fech-visao" role="group" aria-label="Visão">
+            <button type="button" aria-pressed={visao === 'lista'} className={visao === 'lista' ? 'ativo' : ''} onClick={() => escolherVisao('lista')}>Lista por empresa</button>
+            <button type="button" aria-pressed={visao === 'matriz'} className={visao === 'matriz' ? 'ativo' : ''} onClick={() => escolherVisao('matriz')}>Matriz por obrigação</button>
           </div>
         </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text3)' }}>Ordenar:</span>
-        {Object.entries(ORDENS_ANDAMENTO).map(([id, o]) => (
-          <BotaoFiltro key={id} ativo={ordem === id} onClick={() => escolherOrdem(id)}>{o.rotulo}</BotaoFiltro>
-        ))}
-        <span style={{ width: 1, height: 20, background: 'var(--border)', margin: '0 2px' }} />
-        <BotaoFiltro ativo={esconderFinalizadas} onClick={() => setEsconderFinalizadas((v) => !v)} title="Esconde as empresas com as guias já entregues">Esconder finalizadas</BotaoFiltro>
-        <BotaoFiltro ativo={soEntregaPendente} onClick={() => setSoEntregaPendente((v) => !v)}>Só com entrega pendente ({comEntrega})</BotaoFiltro>
-      </div>
-      {erroGuias && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }} title={erroGuias}>Guias indisponíveis agora: as colunas de documentos podem estar incompletas.</p>}
+        {!guiasCarregadas && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }}>Carregando as guias da Central de Entregas…</p>}
+        {erroGuias && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }} title={erroGuias}>Guias indisponíveis agora: o que foi enviado ou visto pelo cliente pode estar incompleto.</p>}
       </div>
 
       <div className="fech-rolagem">
-      <div className="fech-lista">
-        <div className="fech-linha fech-cabecalho">
-          <span className="fech-c-st"><span className="fech-status-rotulo">Status geral</span></span>
-          <span>Empresa</span>
-          {COLUNAS.map((col) => <span key={col.id} className={col.classe} title={col.rotulo}>{col.curto}</span>)}
-          <span className="fech-c-acoes" style={{ textAlign: 'right' }}>Ações</span>
-        </div>
-        {visiveis.length === 0 && (
+        {visiveis.length === 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: 'var(--text3)', fontSize: 12, padding: '22px 0' }}>
             <InboxIcon size={18} /> Nenhuma empresa com esse filtro
           </div>
+        ) : visao === 'lista' ? (
+          <ListaEmpresas linhas={visiveis} onAbrir={onAbrir} onMudarStatusGeral={onMudarStatusGeral} />
+        ) : (
+          <MatrizObrigacoes linhas={visiveis} onAbrir={onAbrir} />
         )}
-        {visiveis.map((l) => <LinhaFechamento key={l.c.id} l={l} onAbrir={onAbrir} onMudarStatusGeral={onMudarStatusGeral} />)}
-      </div>
-      <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }}>
-        Clique na linha para abrir a empresa em uma aba. Documentos são as guias da competência na Central de Entregas.
-      </p>
+        <div className="fech-legenda">
+          <span><i className="fech-seg-pronta" /> Pronta, falta enviar</span>
+          <span><i className="fech-seg-enviada" /> Enviada ao cliente</span>
+          <span><i className="fech-seg-vista" /> Vista pelo cliente</span>
+          <span><i className="fech-seg-vazio" /> Ainda a fazer</span>
+          <span>· Clique na empresa para abrir a aba dela.</span>
+        </div>
       </div>
     </div>
   )
 }
 
-function LinhaFechamento({ l, onAbrir, onMudarStatusGeral }) {
-  const { c, status, contagens, pendencias, faltaEntregar, tarefasAbertas } = l
-  const entregue = status === 'entregue'
-  const aguardando = status === 'aguardando_cliente'
-  const parar = (e) => e.stopPropagation()
-  const lista = (itens) => (itens.length ? `Pendentes: ${itens.slice(0, 6).join(', ')}${itens.length > 6 ? ` e mais ${itens.length - 6}` : ''}` : '')
-  const detalhe = {
-    atividades: lista(tarefasAbertas),
-    obrigacoes: lista(pendencias.map((p) => p.titulo)),
-    docsEntregues: faltaEntregar.length ? `Falta entregar: ${faltaEntregar.slice(0, 6).map((g) => g.titulo).join(', ')}` : '',
-  }
+function SeloEtapa({ etapa }) {
+  if (!etapa) return <span className="fech-selo fech-et-sem">Sem obrigação</span>
+  const e = ETAPAS_FECHAMENTO.find((x) => x.id === etapa)
+  return <span className={`fech-selo fech-et-${etapa}`}>{e.rotulo}</span>
+}
 
+function ListaEmpresas({ linhas, onAbrir, onMudarStatusGeral }) {
   return (
-    <div role="button" tabIndex={0} className={`fech-linha fech-item fech-faixa-${status}`}
-      onClick={() => onAbrir(c)} onKeyDown={(e) => { if (e.key === 'Enter') onAbrir(c) }}
-      title={`Abrir ${c.nome} em uma aba`}>
-      <span className="fech-c-st"><SeloStatus status={status} /></span>
-      <span className="fech-nome">
-        <b title={c.nome}>{c.nome}</b>
-        <small>{[c.responsavel, c.carteira].filter(Boolean).join(' · ') || ' '}</small>
-      </span>
-      {COLUNAS.map((col) => <Progresso key={col.id} col={col} valor={contagens[col.id]} detalhe={detalhe[col.id]} />)}
-      <span className="fech-c-acoes">
-        {!entregue && (
-          <button type="button" onClick={(e) => { parar(e); onMudarStatusGeral(c.id, aguardando ? 'a_entregar' : 'aguardando_cliente') }}
-            onKeyDown={parar} aria-pressed={aguardando} className={`fech-acao ${aguardando ? 'ativo-aguardando' : ''}`}
-            aria-label={aguardando ? 'Não está mais aguardando o cliente' : 'Marcar como aguardando cliente'}
-            title={aguardando ? 'Não está mais aguardando o cliente' : 'Marcar como aguardando cliente'}>
-            <UserIcon size={13} />
-          </button>
-        )}
-        <button type="button" onClick={(e) => { parar(e); onMudarStatusGeral(c.id, entregue ? 'a_entregar' : 'entregue') }}
-          onKeyDown={parar} aria-pressed={entregue} className={`fech-acao ${entregue ? 'ativo-entregue' : ''}`}
-          aria-label={entregue ? 'Voltar para a entregar' : 'Marcar como entregue'}
-          title={entregue ? 'Voltar para a entregar' : 'Marcar como entregue'}>
-          <CheckIcon size={13} strokeWidth={3} />
-        </button>
-      </span>
+    <div className="fech-tabela-caixa">
+      <table className="fech-tabela fech-lista-tab">
+        <thead>
+          <tr>
+            <th scope="col" style={{ width: '12%' }}>Etapa</th>
+            <th scope="col" style={{ width: '22%' }}>Empresa</th>
+            <th scope="col" style={{ width: '16%' }}>Progresso</th>
+            <th scope="col">O que falta</th>
+            <th scope="col" style={{ width: '14%' }}>Última mudança</th>
+            <th scope="col" style={{ width: 76 }}><span className="fech-sr">Ações</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((l) => <LinhaEmpresa key={l.c.id} l={l} onAbrir={onAbrir} onMudarStatusGeral={onMudarStatusGeral} />)}
+        </tbody>
+      </table>
     </div>
   )
+}
+
+function LinhaEmpresa({ l, onAbrir, onMudarStatusGeral }) {
+  const { c, r, aguardando, ultima, status } = l
+  const entregue = status === 'entregue'
+  const w = (n) => `${pct(n, r.total)}%`
+  const extras = r.faltam.length - MAX_FALTAM
+  const abrir = () => onAbrir(c)
+  return (
+    <tr className="fech-tr" onClick={abrir}>
+      <td>
+        <div className="fech-etapa-cel">
+          <SeloEtapa etapa={r.etapa} />
+          {aguardando && <span className="fech-bloqueio"><PauseIcon size={11} strokeWidth={2.6} /> Aguardando cliente</span>}
+          {r.manual && <span className="fech-manual" title="Marcada como entregue no Fechamento, mas ainda tem obrigação ou envio em aberto">marcada como entregue</span>}
+        </div>
+      </td>
+      <th scope="row">
+        <button type="button" className="fech-empresa" onClick={(e) => { e.stopPropagation(); abrir() }} title={`Abrir ${c.nome} em uma aba`}>
+          <b>{c.nome}</b>
+          <small>{[c.regime, c.responsavel, c.carteira].filter(Boolean).join(' · ') || ' '}</small>
+        </button>
+      </th>
+      <td>
+        {r.total > 0 ? (
+          <>
+            <span className="fech-barra fech-barra-seg" title={`${r.prontas} de ${r.total} prontas, ${r.entregues} enviadas, ${r.vistas} vistas pelo cliente`}>
+              <span className="fech-seg-vista" style={{ width: w(r.vistas) }} />
+              <span className="fech-seg-enviada" style={{ width: w(r.entregues - r.vistas) }} />
+              <span className="fech-seg-pronta" style={{ width: w(r.prontas - r.entregues) }} />
+            </span>
+            <small className="fech-prog-txt">{r.prontas}/{r.total} prontas{r.entregues ? ` · ${r.entregues} env.` : ''}{r.vistas ? ` · ${r.vistas} vistas` : ''}</small>
+          </>
+        ) : <small className="fech-prog-txt">—</small>}
+      </td>
+      <td>
+        <div className="fech-faltam">
+          {r.faltam.slice(0, MAX_FALTAM).map((f) => <span key={f.id} className={`fech-chip fech-tom-${f.tom}`}>{f.texto}</span>)}
+          {extras > 0 && <span className="fech-chip fech-tom-prazo" title={r.faltam.slice(MAX_FALTAM).map((f) => f.texto).join('\n')}>+{extras}</span>}
+          {r.faltam.length === 0 && r.etapa === 'visto' && <span className="fech-chip fech-tom-ok">Tudo visto pelo cliente</span>}
+          {r.faltam.length === 0 && r.etapa === 'entregue' && !r.manual && <span className="fech-chip fech-tom-prazo">Nada pendente</span>}
+        </div>
+      </td>
+      <td>
+        {ultima ? (
+          <>
+            <div className="fech-ultima">{ultima.texto}</div>
+            <small className="fech-prog-txt">{quandoCurto(ultima.quando)}</small>
+          </>
+        ) : <small className="fech-prog-txt">—</small>}
+      </td>
+      <td>
+        <div className="fech-c-acoes">
+          {!entregue && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onMudarStatusGeral(c.id, aguardando ? 'a_entregar' : 'aguardando_cliente') }}
+              aria-pressed={aguardando} className={`fech-acao ${aguardando ? 'ativo-aguardando' : ''}`}
+              aria-label={aguardando ? 'Não está mais aguardando o cliente' : 'Marcar como aguardando cliente'}
+              title={aguardando ? 'Não está mais aguardando o cliente' : 'Marcar como aguardando cliente'}>
+              <PauseIcon size={13} />
+            </button>
+          )}
+          <button type="button" onClick={(e) => { e.stopPropagation(); onMudarStatusGeral(c.id, entregue ? 'a_entregar' : 'entregue') }}
+            aria-pressed={entregue} className={`fech-acao ${entregue ? 'ativo-entregue' : ''}`}
+            aria-label={entregue ? 'Desfazer a marcação de entregue' : 'Marcar como entregue à mão'}
+            title={entregue ? 'Desfazer a marcação de entregue' : 'Marcar como entregue à mão'}>
+            <CheckIcon size={13} strokeWidth={3} />
+          </button>
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+function MatrizObrigacoes({ linhas, onAbrir }) {
+  // Colunas: as obrigações que aparecem nas empresas visíveis, das mais comuns às raras
+  const colunas = useMemo(() => {
+    const cont = new Map()
+    for (const l of linhas) for (const [titulo, i] of Object.entries(l.r.celulas)) if (i.estado !== 'na') cont.set(titulo, (cont.get(titulo) || 0) + 1)
+    return [...cont.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t)
+  }, [linhas])
+
+  const rodape = colunas.map((t) => {
+    let feitas = 0, tot = 0
+    for (const l of linhas) {
+      const e = l.r.celulas[t]?.estado
+      if (!e || e === 'na') continue
+      tot++
+      if (!['pendente', 'vencida'].includes(e)) feitas++
+    }
+    return `${feitas}/${tot}`
+  })
+
+  return (
+    <div className="fech-tabela-caixa fech-matriz-caixa">
+      <table className="fech-tabela fech-matriz">
+        <thead>
+          <tr>
+            <th scope="col" className="fech-fixa">Empresa</th>
+            {colunas.map((t) => <th key={t} scope="col" title={t}>{t}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((l) => (
+            <tr key={l.c.id} className="fech-tr" onClick={() => onAbrir(l.c)}>
+              <th scope="row" className="fech-fixa">
+                <button type="button" className="fech-empresa" onClick={(e) => { e.stopPropagation(); onAbrir(l.c) }} title={`Abrir ${l.c.nome} em uma aba`}>
+                  <b>{l.c.nome}</b>
+                  <small><SeloEtapaTexto etapa={l.r.etapa} />{l.aguardando ? ' · aguardando cliente' : ''}</small>
+                </button>
+              </th>
+              {colunas.map((t) => {
+                const i = l.r.celulas[t]
+                if (!i) return <td key={t}><span className="fech-cel fech-cel-na" title="Não gerada nesta competência">—</span></td>
+                const breve = i.estado === 'pendente' && i.dias != null && i.dias <= 3
+                const texto = breve ? (i.dias === 0 ? 'Vence hoje' : i.dias === 1 ? 'Amanhã' : `Vence ${String(i.vencimento).slice(8, 10)}/${String(i.vencimento).slice(5, 7)}`) : CELULA[i.estado]
+                const dica = DICA_CELULA[i.estado] || (i.vencimento ? `Vencimento ${i.vencimento.split('-').reverse().join('/')}` : '')
+                return <td key={t}><span className={`fech-cel fech-cel-${breve ? 'breve' : i.estado}`} title={dica}>{texto}</span></td>
+              })}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" className="fech-fixa">Feitas / total</th>
+            {rodape.map((v, k) => <td key={colunas[k]}>{v}</td>)}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+
+function SeloEtapaTexto({ etapa }) {
+  if (!etapa) return 'Sem obrigação'
+  return ETAPAS_FECHAMENTO.find((x) => x.id === etapa).rotulo
 }

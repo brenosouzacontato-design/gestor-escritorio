@@ -4,7 +4,8 @@
 // resumo por empresa: baixado, só anexado, já importado e o que precisa de
 // atenção. No painel do cliente só a guia entra sozinha; cada documento que
 // não é guia (declaração, recibo, folha...) tem aqui a opção de ir para lá.
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { MailIcon, Loader2Icon } from 'lucide-react'
 import { definirExibicaoPainel } from '../documentos/documentosApi'
 import { useStore } from '../../store'
@@ -34,13 +35,16 @@ async function chamar(pular) {
 }
 
 // onConcluido: chamado depois da busca (a aba da empresa recarrega as guias dela).
-export default function GuiasEmailOneflow({ onConcluido } = {}) {
+// onRodando(texto | null): avisa quem mostra o botão dentro de um menu que a busca
+// está andando. O resumo abre num portal, então aparece mesmo com o menu fechado.
+export default function GuiasEmailOneflow({ onConcluido, onRodando } = {}) {
   const [rodando, setRodando] = useState(false)
   const [progresso, setProgresso] = useState('')
   const [resultado, setResultado] = useState(null) // { itens, erro }
   const [exibicao, setExibicao] = useState({}) // documentoId → 'visivel' | 'oculto' trocado aqui
   const [salvando, setSalvando] = useState(null)
   const [erroPainel, setErroPainel] = useState(null)
+  useEffect(() => { onRodando?.(rodando ? `Guias do e-mail… ${progresso}`.trim() : null) }, [rodando, progresso])
 
   const alternarPainel = async (r) => {
     const atual = exibicao[r.documentoId] || r.exibicao
@@ -111,7 +115,7 @@ export default function GuiasEmailOneflow({ onConcluido } = {}) {
         {rodando ? `Buscando… ${progresso}` : 'Guias do e-mail (OneFlow)'}
       </button>
 
-      {resultado && (
+      {resultado && createPortal(
         <ModalBase titulo="Guias do e-mail (OneFlow)" onClose={() => setResultado(null)}>
           {resultado.erro && (
             <div style={{ fontSize:12, color:'var(--red, #d93025)', marginBottom:10 }}>{resultado.erro}</div>
@@ -160,7 +164,8 @@ export default function GuiasEmailOneflow({ onConcluido } = {}) {
               </div>
             )
           })}
-        </ModalBase>
+        </ModalBase>,
+        document.body,
       )}
     </>
   )

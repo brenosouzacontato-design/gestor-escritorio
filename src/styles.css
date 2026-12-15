@@ -246,6 +246,13 @@ input, select, textarea { font-family: var(--font); }
   display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px;
 }
 .topbar-title { font-size: 15px; font-weight: 700; color: var(--navy-text); }
+/* janela média (abas lado a lado, notebook pequeno): o menu cheio não cabia e
+   a página rolava de lado — some o nome ao lado do logo e as abas apertam */
+@media (min-width: 900px) and (max-width: 1200px) {
+  .topbar { gap: 8px; padding: 8px 10px; }
+  .topbar-title { display: none; }
+  .menu-aba { padding: 0 8px; }
+}
 @media (max-width: 480px) {
   .topbar { gap: 6px; padding: 8px 10px; }
   .topbar-title { display: none; }
@@ -419,73 +426,177 @@ input, select, textarea { font-family: var(--font); }
 .empresa-aba-linha:first-of-type { border-top: 0; }
 .empresa-aba-linha:hover { color: var(--accent); }
 
-/* Fechamento em linha (src/pages/fechamento/AndamentoFechamento.jsx) — paleta azul
-   monocromática. A lista é um container: as colunas somem conforme a largura,
-   nome da empresa e atividades ficam sempre. */
+/* Fechamento (src/pages/fechamento/AndamentoFechamento.jsx) — régua única
+   A fazer → Em produção → Pronto → Entregue → Visto. Azuis em tons que diferem
+   pela claridade (pronta clara, enviada média, vista escura). */
 :root {
-  --fech-a-bg: #F1EFE8; --fech-a-fg: #444441;
-  --fech-g-bg: #B5D4F4; --fech-g-fg: #0C447C;
-  --fech-e-bg: #185FA5; --fech-e-fg: #E6F1FB;
-  --fech-baixo: #85B7EB; --fech-meio: #378ADD; --fech-cheio: #0C447C; --fech-ok: #185FA5;
+  --fech-pronta: #93C5FD; --fech-enviada: #2563EB; --fech-vista: #1E3A8A; --fech-tempo: #64748B;
+  --fech-afazer-bg: #E2E8F0; --fech-afazer-fg: #334155;
+  --fech-prod-bg: #FEF3C7; --fech-prod-fg: #92400E;
+  --fech-pronto-bg: #DBEAFE; --fech-pronto-fg: #1D4ED8;
+  --fech-entregue-bg: #2563EB; --fech-entregue-fg: #FFFFFF;
+  --fech-visto-bg: #1E3A8A; --fech-visto-fg: #FFFFFF;
+  --fech-verm-bg: #FEE2E2; --fech-verm-fg: #991B1B;
+  --fech-lar-bg: #FFEDD5; --fech-lar-fg: #9A3412;
+  --fech-roxo-bg: #EDE9FE; --fech-roxo-fg: #5B21B6;
+  --fech-verde-bg: #DCFCE7; --fech-verde-fg: #166534;
 }
 :root[data-theme="dark"] {
-  --fech-a-bg: #2C2C2A; --fech-a-fg: #D3D1C7;
-  --fech-g-bg: #0C447C; --fech-g-fg: #B5D4F4;
-  --fech-e-bg: #378ADD; --fech-e-fg: #042C53;
-  --fech-baixo: #185FA5; --fech-meio: #378ADD; --fech-cheio: #85B7EB; --fech-ok: #85B7EB;
+  --fech-pronta: #1E40AF; --fech-enviada: #3B82F6; --fech-vista: #93C5FD; --fech-tempo: #94A3B8;
+  --fech-afazer-bg: #2A3140; --fech-afazer-fg: #CBD5E1;
+  --fech-prod-bg: #3B2A0A; --fech-prod-fg: #FCD34D;
+  --fech-pronto-bg: #172554; --fech-pronto-fg: #93C5FD;
+  --fech-entregue-bg: #2563EB; --fech-entregue-fg: #FFFFFF;
+  --fech-visto-bg: #BFDBFE; --fech-visto-fg: #172554;
+  --fech-verm-bg: #3F1515; --fech-verm-fg: #FCA5A5;
+  --fech-lar-bg: #3B2210; --fech-lar-fg: #FDBA74;
+  --fech-roxo-bg: #2E1F55; --fech-roxo-fg: #C4B5FD;
+  --fech-verde-bg: #0F2E1C; --fech-verde-fg: #86EFAC;
 }
-.fech-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.fech-st-a_entregar { background: var(--fech-a-bg); color: var(--fech-a-fg); }
-.fech-st-aguardando_cliente { background: var(--fech-g-bg); color: var(--fech-g-fg); }
-.fech-st-entregue { background: var(--fech-e-bg); color: var(--fech-e-fg); }
+.fech-topo { flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 10px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.fech-rolagem { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.fech-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.fech-lista { flex-shrink: 0; width: 100%; max-width: 1080px; container-type: inline-size; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; overflow: clip; }
-.fech-linha {
-  display: grid; align-items: center; gap: 14px; padding: 9px 14px; border-bottom: 1px solid var(--border);
-  grid-template-columns: 150px minmax(180px, 1fr) repeat(4, 96px) 64px;
+/* ritmo do mês */
+.fech-ritmo { display: flex; flex-wrap: wrap; gap: 10px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 16px; }
+.fech-ritmo-item { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.fech-ritmo-item small { font-size: 11.5px; color: var(--text3); }
+.fech-ritmo-rotulo { font-size: 10.5px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .4px; }
+.fech-ritmo-dia { font-size: 13.5px; color: var(--text1); }
+.fech-ritmo-pct { font-size: 20px; color: var(--text1); }
+.fech-ritmo-nome { font-size: 12.5px; font-weight: 600; color: var(--text2); }
+
+/* barras: tempo do mês e progresso segmentado */
+.fech-barra { display: flex; height: 8px; border-radius: 99px; background: var(--surface3); overflow: hidden; }
+.fech-barra > span { display: block; height: 100%; }
+.fech-seg-tempo { background: var(--fech-tempo); }
+.fech-seg-pronta { background: var(--fech-pronta); }
+.fech-seg-enviada { background: var(--fech-enviada); }
+.fech-seg-vista { background: var(--fech-vista); }
+.fech-seg-vazio { background: var(--surface3); }
+
+/* funil de etapas (filtra ao clicar) */
+.fech-funil { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.fech-etapa {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; font-family: inherit; min-width: 0;
+  padding: 9px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text1);
 }
-.fech-linha:last-child { border-bottom: 0; }
-.fech-cabecalho { background: var(--surface2); font-size: 10.5px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .4px; line-height: 1.25; }
-.fech-cabecalho > span { overflow: hidden; text-overflow: ellipsis; }
-.fech-item { cursor: pointer; box-shadow: inset 3px 0 0 var(--fech-a-bg); }
-.fech-item:hover, .fech-item:focus-visible { background: var(--surface2); outline: none; }
-.fech-faixa-aguardando_cliente { box-shadow: inset 3px 0 0 var(--fech-meio); }
-.fech-faixa-entregue { box-shadow: inset 3px 0 0 var(--fech-cheio); }
-.fech-nome { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.fech-nome b, .fech-nome small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fech-nome b { font-size: 13px; color: var(--text1); }
-.fech-nome small { font-size: 11.5px; color: var(--text3); }
-.fech-prog { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.fech-prog-num { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--text1); white-space: nowrap; }
-.fech-prog-num svg { color: var(--text3); flex-shrink: 0; }
-.fech-prog-num svg.fech-ok { color: var(--fech-ok); }
-.fech-prog-num.vazio { color: var(--text3); font-weight: 400; }
-.fech-barra { display: block; height: 8px; border-radius: 99px; background: var(--surface3); overflow: hidden; }
-.fech-barra > span { display: block; height: 100%; border-radius: 99px; }
-.fech-barra-baixo { background: var(--fech-baixo); }
-.fech-barra-meio { background: var(--fech-meio); }
-.fech-barra-ok { background: var(--fech-cheio); }
+.fech-etapa:hover { border-color: var(--border2); }
+.fech-etapa.ativo { border-color: var(--text1); box-shadow: inset 0 0 0 1px var(--text1); }
+.fech-etapa-nome { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.fech-etapa b { font-size: 22px; line-height: 1.15; }
+.fech-etapa small { font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fech-ponto { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.fech-ponto.fech-et-a_fazer { background: var(--border2); }
+.fech-ponto.fech-et-producao { background: #F59E0B; }
+.fech-ponto.fech-et-pronto { background: var(--fech-pronta); }
+.fech-ponto.fech-et-entregue { background: var(--fech-enviada); }
+.fech-ponto.fech-et-visto { background: var(--fech-vista); }
+
+/* alertas e seletor de visão */
+.fech-alertas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fech-alertas-rotulo { font-size: 12px; font-weight: 600; color: var(--text3); }
+.fech-alerta {
+  display: inline-flex; align-items: center; gap: 5px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  padding: 5px 11px; border-radius: 99px; border: 2px solid transparent;
+}
+.fech-alerta.ativo { border-color: currentColor; }
+.fech-alerta.zerado { opacity: .55; cursor: default; }
+.fech-limpar { background: var(--surface); border: 1px solid var(--border2); color: var(--text1); }
+.fech-visao { margin-left: auto; display: flex; gap: 2px; background: var(--surface3); border-radius: 9px; padding: 3px; }
+.fech-visao button { font-family: inherit; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 7px; border: 0; cursor: pointer; background: transparent; color: var(--text2); }
+.fech-visao button.ativo { background: var(--surface); color: var(--text1); box-shadow: var(--shadow-sm); }
+
+/* tons (chips, alertas, células) */
+.fech-tom-vencida, .fech-tom-falhou { background: var(--fech-verm-bg); color: var(--fech-verm-fg); }
+.fech-tom-breve { background: var(--fech-lar-bg); color: var(--fech-lar-fg); }
+.fech-tom-enviar { background: var(--fech-pronto-bg); color: var(--fech-pronto-fg); }
+.fech-tom-cliente, .fech-tom-aguardando { background: var(--fech-roxo-bg); color: var(--fech-roxo-fg); }
+.fech-tom-prazo { background: var(--surface2); color: var(--text2); }
+.fech-tom-ok { background: var(--fech-verde-bg); color: var(--fech-verde-fg); }
+
+/* tabela (lista e matriz) */
+.fech-tabela-caixa { overflow-x: auto; flex-shrink: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.fech-tabela { width: 100%; min-width: 900px; border-collapse: separate; border-spacing: 0; }
+.fech-tabela thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--surface2); text-align: left; white-space: nowrap;
+  font-size: 10.5px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .4px; padding: 8px 12px; border-bottom: 1px solid var(--border);
+}
+.fech-tabela td, .fech-tabela tbody th, .fech-tabela tfoot th { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; text-align: left; font-weight: 400; }
+.fech-tabela tbody tr:last-child td, .fech-tabela tbody tr:last-child th { border-bottom: 0; }
+.fech-tabela tfoot td, .fech-tabela tfoot th { background: var(--surface2); border-top: 1px solid var(--border); border-bottom: 0; font-size: 11.5px; color: var(--text2); font-weight: 600; }
+.fech-tr { cursor: pointer; }
+.fech-tr:hover td, .fech-tr:hover th { background: var(--surface2); }
+.fech-empresa { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; color: inherit; }
+.fech-empresa b, .fech-empresa small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.fech-empresa b { font-size: 13px; color: var(--text1); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fech-empresa small { font-size: 11.5px; color: var(--text3); }
+.fech-empresa:hover b, .fech-empresa:focus-visible b { color: var(--accent); text-decoration: underline; }
+.fech-etapa-cel { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.fech-selo { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+.fech-selo.fech-et-a_fazer, .fech-selo.fech-et-sem { background: var(--fech-afazer-bg); color: var(--fech-afazer-fg); }
+.fech-selo.fech-et-sem { opacity: .75; }
+.fech-selo.fech-et-producao { background: var(--fech-prod-bg); color: var(--fech-prod-fg); }
+.fech-selo.fech-et-pronto { background: var(--fech-pronto-bg); color: var(--fech-pronto-fg); }
+.fech-selo.fech-et-entregue { background: var(--fech-entregue-bg); color: var(--fech-entregue-fg); }
+.fech-selo.fech-et-visto { background: var(--fech-visto-bg); color: var(--fech-visto-fg); }
+.fech-bloqueio { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--fech-roxo-fg); }
+.fech-manual { font-size: 11px; color: var(--text3); font-style: italic; }
+.fech-prog-txt { display: block; font-size: 11.5px; color: var(--text3); margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fech-barra-seg { height: 10px; }
+.fech-faltam { display: flex; flex-wrap: wrap; gap: 4px; }
+.fech-lista-tab { table-layout: fixed; }
+.fech-chip { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 6px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fech-ultima { font-size: 12px; color: var(--text1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fech-c-acoes { display: flex; gap: 4px; justify-content: flex-end; }
 .fech-acao {
-  width: 28px; height: 28px; border-radius: 7px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 7px; cursor: pointer; display: flex; align-items: center; justify-content: center;
   border: 1px solid var(--border); background: var(--surface2); color: var(--text3);
 }
-.fech-acao.ativo-aguardando { border-color: var(--fech-g-fg); background: var(--fech-g-bg); color: var(--fech-g-fg); }
-.fech-acao.ativo-entregue { border-color: var(--fech-e-bg); background: var(--fech-e-bg); color: var(--fech-e-fg); }
+.fech-acao:hover { color: var(--text1); border-color: var(--border2); }
+.fech-acao.ativo-aguardando { border-color: var(--fech-roxo-fg); background: var(--fech-roxo-bg); color: var(--fech-roxo-fg); }
+.fech-acao.ativo-entregue { border-color: var(--fech-entregue-bg); background: var(--fech-entregue-bg); color: var(--fech-entregue-fg); }
 
-@container (max-width: 900px) {
-  .fech-linha { grid-template-columns: 150px minmax(140px, 1fr) repeat(3, 92px) 64px; }
-  .fech-c-dv { display: none; }
+/* matriz: primeira coluna presa ao rolar para o lado */
+.fech-matriz { min-width: 0; }
+.fech-matriz thead th { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.fech-matriz td { white-space: nowrap; }
+.fech-fixa { position: sticky; left: 0; z-index: 1; background: var(--surface); min-width: 200px; max-width: 260px; border-right: 1px solid var(--border); }
+.fech-matriz thead th.fech-fixa { z-index: 3; background: var(--surface2); }
+.fech-cel { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+.fech-cel-na { color: var(--text3); font-weight: 400; }
+.fech-cel-pendente { background: var(--surface2); color: var(--text2); }
+.fech-cel-breve { background: var(--fech-lar-bg); color: var(--fech-lar-fg); }
+.fech-cel-vencida, .fech-cel-falhou { background: var(--fech-verm-bg); color: var(--fech-verm-fg); }
+.fech-cel-concluida { background: var(--fech-verde-bg); color: var(--fech-verde-fg); }
+.fech-cel-pronta { background: var(--fech-pronto-bg); color: var(--fech-pronto-fg); }
+.fech-cel-enviada { background: var(--fech-entregue-bg); color: var(--fech-entregue-fg); }
+.fech-cel-vista { background: var(--fech-visto-bg); color: var(--fech-visto-fg); }
+
+.fech-legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: var(--text3); }
+.fech-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.fech-legenda i { width: 12px; height: 8px; border-radius: 2px; display: inline-block; }
+
+/* barra superior: menus Preparar o mês / Importar */
+.fech-menu { position: relative; }
+.fech-menu-caixa {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; min-width: 270px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; gap: 1px;
 }
-@container (max-width: 740px) {
-  .fech-linha { grid-template-columns: 34px minmax(130px, 1fr) repeat(2, 88px) 64px; gap: 12px; }
-  .fech-c-de { display: none; }
-  .fech-c-st .fech-status-rotulo { display: none; }
-  .fech-c-st .fech-status { padding: 6px; }
+.fech-menu-caixa[hidden] { display: none; }
+.fech-menu-titulo { font-size: 10.5px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .4px; padding: 6px 10px 3px; }
+.fech-menu-caixa > button, .fech-menu-caixa > label, .fech-menu-item {
+  display: flex !important; align-items: center; gap: 8px; width: 100%; text-align: left; font-family: inherit;
+  font-size: 12.5px !important; font-weight: 500 !important; color: var(--text1) !important; padding: 7px 10px !important;
+  border: 0 !important; border-radius: 8px !important; background: transparent !important; cursor: pointer; opacity: 1;
 }
-@container (max-width: 490px) {
-  .fech-linha { grid-template-columns: 34px minmax(110px, 1fr) 88px; gap: 10px; padding: 8px 10px; }
-  .fech-c-ob, .fech-c-acoes { display: none; }
+.fech-menu-caixa > button:hover, .fech-menu-caixa > label:hover { background: var(--surface2) !important; }
+.fech-menu-caixa > button:disabled { opacity: .55 !important; cursor: default; }
+.fech-menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+
+@media (max-width: 720px) {
+  .fech-visao { margin-left: 0; }
 }
 
 /* Seletor de tema (Areia / Cinza médio / Escuro) */
@@ -1131,15 +1242,3 @@ button.hoje-linha:active { background: var(--surface2); }
 /* Fechamento: painéis de cima congelados (cards + filtros); só a lista rola,
    com o cabeçalho das colunas preso no topo. overflow: clip na .fech-lista
    mantém os cantos arredondados sem quebrar o sticky. */
-.fech-topo { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.fech-rolagem { flex: 1; min-height: 0; overflow: auto; padding: 10px 16px 12px; display: flex; flex-direction: column; gap: 10px; }
-.fech-cabecalho { position: sticky; top: 0; z-index: 2; }
-.fech-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; max-width: 1080px; }
-.fech-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 7px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
-.fech-card-rotulo { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fech-card b { font-size: 18px; line-height: 1.15; color: var(--text1); }
-.fech-card small { font-size: 11px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fech-card-alerta { color: var(--danger); font-weight: 600; }
-.fech-card-a_entregar { box-shadow: inset 3px 0 0 var(--fech-a-fg); }
-.fech-card-aguardando_cliente { box-shadow: inset 3px 0 0 var(--fech-meio); }
-.fech-card-entregue { box-shadow: inset 3px 0 0 var(--fech-cheio); }
