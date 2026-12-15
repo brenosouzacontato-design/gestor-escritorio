@@ -77,3 +77,73 @@ test('tarefa da competência: marcada, aberta sem competência ou concluída no 
   assert.equal(tarefaDaCompetencia({ concluida: true, vencimento: '2026-11-20' }, '11/2026'), true)
   assert.equal(tarefaDaCompetencia({ concluida: true, vencimento: '2026-10-20' }, '11/2026'), false)
 })
+
+// ─── Régua única do fechamento ───────────────────────────────────────────────
+import { estadoObrigacao, resumoEmpresa, ultimaMudanca, diasUteisDoMes, concluidasRecentes, textoPrazo } from '../andamentoFechamento.js'
+
+test('estado da obrigação junta status e guias', () => {
+  const o = (status, vencimento = '2026-12-20') => ({ id: 1, status, vencimento })
+  assert.equal(estadoObrigacao(o('nao_aplica'), [], hoje).estado, 'na')
+  assert.equal(estadoObrigacao(o('pendente'), [], hoje).estado, 'pendente')
+  assert.equal(estadoObrigacao(o('pendente', '2026-12-05'), [], hoje).estado, 'vencida')
+  assert.equal(estadoObrigacao(o('vencido'), [], hoje).estado, 'vencida')
+  assert.equal(estadoObrigacao(o('concluido'), [], hoje).estado, 'concluida')
+  assert.equal(estadoObrigacao(o('concluido'), [{}], hoje).estado, 'pronta')
+  assert.equal(estadoObrigacao(o('concluido'), [{ entrega_erro: 'x' }], hoje).estado, 'falhou')
+  assert.equal(estadoObrigacao(o('concluido'), [{ entregue_em: 'x' }, { aberto_em: 'x' }], hoje).estado, 'enviada')
+  assert.equal(estadoObrigacao(o('concluido'), [{ aberto_em: 'x' }], hoje).estado, 'vista')
+})
+
+test('etapa da empresa anda pela régua', () => {
+  const ob = (id, status) => ({ id, titulo: 'O' + id, status, vencimento: '2026-12-20' })
+  const r = (obrigacoes, guias = [], marcadoEntregue = false) => resumoEmpresa({ obrigacoes, guias, marcadoEntregue, hoje })
+  assert.equal(r([]).etapa, null)
+  assert.equal(r([ob(1, 'pendente'), ob(2, 'nao_aplica')]).etapa, 'a_fazer')
+  assert.equal(r([ob(1, 'pendente'), ob(2, 'concluido')]).etapa, 'producao')
+  assert.equal(r([ob(1, 'concluido')], [{ obrigacao_id: 1 }]).etapa, 'pronto')
+  assert.equal(r([ob(1, 'concluido'), ob(2, 'concluido')], [{ obrigacao_id: 1, entregue_em: 'x' }]).etapa, 'entregue')
+  assert.equal(r([ob(1, 'concluido'), ob(2, 'concluido')], [{ obrigacao_id: 1, aberto_em: 'x' }]).etapa, 'visto')
+  assert.equal(r([ob(1, 'concluido')]).etapa, 'entregue') // sem guia: nada a enviar
+  const manual = r([ob(1, 'pendente')], [], true)
+  assert.deepEqual([manual.etapa, manual.manual], ['a_fazer', true]) // a marcação não esconde o que falta
+})
+
+test('o que falta: vencida, falha, breve, enviar e prazo nessa ordem', () => {
+  const res = resumoEmpresa({ hoje, obrigacoes: [
+    { id: 1, titulo: 'Balancete', status: 'pendente', vencimento: '2026-12-31' },
+    { id: 2, titulo: 'DAS', status: 'concluido', vencimento: '2026-12-20' },
+    { id: 3, titulo: 'ISS', status: 'pendente', vencimento: '2026-12-08' },
+    { id: 4, titulo: 'FGTS', status: 'concluido', vencimento: '2026-12-20' },
+    { id: 5, titulo: 'DCTFWeb', status: 'pendente', vencimento: '2026-12-01' },
+  ], guias: [{ obrigacao_id: 2 }, { obrigacao_id: 4, entrega_erro: 'sem WhatsApp' }] })
+  assert.deepEqual(res.faltam.map((f) => f.texto), [
+    'DCTFWeb · venceu 01/12', 'FGTS · envio falhou', 'ISS · vence amanhã', 'DAS · pronta, enviar', 'Balancete · vence 31/12',
+  ])
+  assert.deepEqual([res.vencidas, res.falhas, res.breve, res.prontas, res.total], [1, 1, 1, 2, 5])
+  assert.equal(res.celulas.DAS.estado, 'pronta')
+})
+
+test('textoPrazo', () => {
+  assert.equal(textoPrazo(0, '2026-12-07'), 'vence hoje')
+  assert.equal(textoPrazo(null, null), '')
+})
+
+test('última mudança pega o mais recente', () => {
+  const u = ultimaMudanca({
+    obrigacoes: [{ titulo: 'DAS', status: 'concluido', updated_at: '2026-12-06T10:00:00Z' }, { titulo: 'ISS', status: 'pendente', updated_at: '2026-12-07T10:00:00Z' }],
+    guias: [{ titulo: 'FGTS', entregue_em: '2026-12-06T12:00:00Z' }],
+  })
+  assert.equal(u.texto, 'FGTS enviada')
+  assert.equal(ultimaMudanca({}), null)
+})
+
+test('dias úteis e concluídas recentes', () => {
+  assert.deepEqual(diasUteisDoMes(hoje), [5, 23]) // dezembro/2026, até seg 07
+  const r = concluidasRecentes([
+    { status: 'concluido', updated_at: new Date(2026, 11, 7, 9).toISOString() },
+    { status: 'concluido', updated_at: new Date(2026, 11, 3, 9).toISOString() },
+    { status: 'concluido', updated_at: new Date(2026, 10, 20).toISOString() },
+    { status: 'pendente', updated_at: new Date(2026, 11, 7, 9).toISOString() },
+  ], hoje)
+  assert.deepEqual(r, { hoje: 1, semana: 2 })
+})

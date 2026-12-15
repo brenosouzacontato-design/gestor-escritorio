@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { XIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, BarChart3Icon, Share2Icon, EyeIcon, FileIcon, DownloadIcon, FileTextIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon, CalculatorIcon, ListChecksIcon, ArrowLeftIcon } from 'lucide-react'
+import { XIcon, ChevronRightIcon, CalendarIcon, CheckIcon, ZapIcon, RefreshCwIcon, Trash2Icon, BarChart3Icon, Share2Icon, EyeIcon, FileIcon, DownloadIcon, FileTextIcon, BellIcon, BellRingIcon, UserIcon, UploadCloudIcon, Loader2Icon, SparklesIcon, MessageSquareIcon, SettingsIcon, PanelTopOpenIcon, EyeOffIcon, CalculatorIcon, ListChecksIcon, ArrowLeftIcon, ChevronDownIcon } from 'lucide-react'
 import { useStore } from '../store'
 import { DeptChip, PriDot, fmtDate, isOverdue, useToast } from '../components/shared'
 import { supabase } from '../lib/supabase'
@@ -126,6 +126,34 @@ function ModalObservacao({ titulo, subtitulo, texto: textoInicial, onSalvar, onC
   )
 }
 
+// Menu da barra superior do Fechamento. O conteúdo fica montado mesmo fechado
+// (só escondido): os campos de arquivo e a busca de guias continuam vivos depois
+// que o menu fecha. Clicar num item fecha o menu.
+function MenuBarra({ rotulo, Icone, children }) {
+  const [aberto, setAberto] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!aberto) return
+    const fora = (e) => { if (!ref.current?.contains(e.target)) setAberto(false) }
+    const esc = (e) => { if (e.key === 'Escape') setAberto(false) }
+    document.addEventListener('mousedown', fora)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc) }
+  }, [aberto])
+  return (
+    <div className="fech-menu" ref={ref}>
+      <button type="button" aria-expanded={aberto} aria-haspopup="true" onClick={() => setAberto(v => !v)}
+        style={{ display:'flex', alignItems:'center', gap:5, background: aberto ? 'var(--surface3)' : 'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text1)', cursor:'pointer', fontWeight:600 }}>
+        <Icone size={12} /> {rotulo} <ChevronDownIcon size={12} />
+      </button>
+      <div className="fech-menu-caixa" hidden={!aberto}
+        onClick={(e) => { if (e.target.closest('button, label')) setTimeout(() => setAberto(false), 0) }}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
 function ColunaTitulo({ label, qtd, cor }) {
   return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:6,
@@ -206,6 +234,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
   const [showCndManual,   setShowCndManual]   = useState(false) // modal de marcar CND estadual/municipal
   const [painelViewer,    setPainelViewer]    = useState(null) // {indiceInicial} — abre o carrossel de painéis a partir da empresa do drawer
   const [lembretesPendentes, setLembretesPendentes] = useState([]) // dos itens do drawer aberto
+  const [guiasRodando, setGuiasRodando] = useState(null) // texto do andamento da busca de guias do e-mail
 
   const carregarDepartamentos = () => listarDepartamentos().then(setDepartamentos).catch(() => {})
   useEffect(() => { carregarDepartamentos() }, [])
@@ -559,6 +588,10 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
     setNovoDept(''); setShowAddDept(false)
   }
 
+  // O que está rodando por trás dos menus (que ficam fechados): aparece ao lado deles
+  const processando = gerando ? `Gerando ${compSel}… ${progressoGeracao}`.trim()
+    : guiasRodando || (enviandoDeclaracaoAuto ? 'Processando a declaração…' : enviandoSituacaoFiscalAuto ? 'Processando a situação fiscal…' : null)
+
   const handleGerarCompetencia = async () => {
     setGerando(true)
     setProgressoGeracao('')
@@ -589,69 +622,62 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
             style={{ background:'none', border:'none', outline:'none', fontSize:11, color:'var(--text2)', width:160 }} />
         </div>
         {carteiras.length > 1 && (
-          <select value={carteira} onChange={e => setCarteira(e.target.value)}
-            style={{ background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 8px', fontSize:11, color:'var(--text2)' }}>
+          <select value={carteira} onChange={e => setCarteira(e.target.value)} aria-label="Carteira"
+            style={{ width:'auto', background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 8px', fontSize:11, color:'var(--text2)' }}>
             {carteiras.map(c => <option key={c} value={c}>{c==='todas'?'Todas as carteiras':c}</option>)}
           </select>
         )}
-        <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:8 }}>
-          <select value={compSel} onChange={e => setCompSel(e.target.value)} title="Competência da tela e da geração de obrigações"
-            style={{ background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 8px', fontSize:11, color:'var(--text2)' }}>
+        <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
+          <select value={compSel} onChange={e => setCompSel(e.target.value)} title="Competência da tela e da geração de obrigações" aria-label="Competência"
+            style={{ width:'auto', background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 8px', fontSize:11, color:'var(--text2)' }}>
             {opcoesComp.map(([c, rotulo]) => <option key={c} value={c}>{rotulo} ({c})</option>)}
           </select>
-          <button onClick={handleGerarCompetencia} disabled={gerando}
-            title="Gerar obrigações recorrentes desta competência (automático, todas as empresas)"
-            style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:'pointer', fontWeight:500, opacity:gerando?.6:1 }}>
-            <RefreshCwIcon size={12} /> {gerando ? `Gerando ${compSel}… ${progressoGeracao}` : `Gerar ${compSel}`}
-          </button>
-          <button onClick={() => setShowSugestoes(true)}
-            title={`Obrigações de ${compSel} segundo o calendário oficial (Agenda Tributária, eSocial, SPED), para os regimes das suas empresas`}
-            style={{ display:'flex', alignItems:'center', gap:5, background:'var(--accent-dim)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--accent)', cursor:'pointer', fontWeight:600 }}>
-            <SparklesIcon size={12} /> Sugestões do Assessor
-          </button>
-          <button onClick={() => setVerPorObrigacao(v => !v)}
-            title="Ver por obrigação em quais empresas ela está e excluir as atribuídas por engano"
-            style={{ display:'flex', alignItems:'center', gap:5, background: verPorObrigacao ? 'var(--accent)' : 'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color: verPorObrigacao ? '#fff' : 'var(--text2)', cursor:'pointer', fontWeight:500 }}>
-            {verPorObrigacao ? <><ArrowLeftIcon size={12} /> Voltar ao quadro</> : <><ListChecksIcon size={12} /> Por obrigação</>}
-          </button>
-          <button onClick={() => setShowLoteObs(true)}
-            title="Criar uma obrigação escolhida à mão pra várias empresas"
-            style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:'pointer', fontWeight:500 }}>
-            <ZapIcon size={12} /> Obrigações em lote
-          </button>
-          <select value="" aria-label="Módulos: tarefas em lote ou novo módulo"
-            title="Tarefas em lote para um módulo, ou criar um módulo novo"
-            onChange={e => {
-              const v = e.target.value
-              if (v === '__novo') setShowAddDept(true)
-              else if (v) setLoteDept(departamentos.find(d => String(d.id) === v) || null)
-            }}
-            style={{ background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 8px', fontSize:11, color:'var(--text2)' }}>
-            <option value="">Módulos…</option>
-            {departamentos.length > 0 && (
-              <optgroup label="Tarefas em lote">
-                {departamentos.map(d => <option key={d.id} value={String(d.id)}>{d.icone ? `${d.icone} ` : ''}{d.nome}</option>)}
-              </optgroup>
-            )}
-            <option value="__novo">+ Novo módulo</option>
-          </select>
-          <GuiasEmailOneflow />
-          <label title="Sobe o PDF e identifica a empresa sozinho, sem precisar abrir ela antes"
-            style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:enviandoDeclaracaoAuto?'default':'pointer', fontWeight:500, opacity:enviandoDeclaracaoAuto?.6:1 }}>
-            <BarChart3Icon size={12} /> {enviandoDeclaracaoAuto ? 'Processando...' : 'Declaração (detectar empresa)'}
-            <input type="file" accept=".pdf,application/pdf" style={{ display:'none' }} disabled={enviandoDeclaracaoAuto}
-              onChange={(e) => { handleUploadDeclaracaoAuto(e.target.files?.[0]); e.target.value = '' }} />
-          </label>
-          <label title="Sobe o PDF e identifica a empresa sozinho, sem precisar abrir ela antes"
-            style={{ display:'flex', alignItems:'center', gap:5, background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'var(--text2)', cursor:enviandoSituacaoFiscalAuto?'default':'pointer', fontWeight:500, opacity:enviandoSituacaoFiscalAuto?.6:1 }}>
-            <FileTextIcon size={12} /> {enviandoSituacaoFiscalAuto ? 'Processando...' : 'Situação Fiscal / CND (detectar empresa)'}
-            <input type="file" accept=".pdf,application/pdf" multiple style={{ display:'none' }} disabled={enviandoSituacaoFiscalAuto}
-              onChange={(e) => { handleUploadSituacaoFiscalAuto(e.target.files); e.target.value = '' }} />
-          </label>
-          <span style={{ background:'var(--surface2)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 8px', fontSize:11, color:'var(--text2)' }}
-            title="Competência escolhida no Painel">
-            {compSel}
-          </span>
+          {processando && (
+            <span style={{ display:'flex', alignItems:'center', gap:5, fontSize:11, color:'var(--text2)' }}>
+              <Loader2Icon size={12} style={{ animation:'spin 0.8s linear infinite' }} /> {processando}
+              <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
+            </span>
+          )}
+          {verPorObrigacao && (
+            <button onClick={() => setVerPorObrigacao(false)}
+              style={{ display:'flex', alignItems:'center', gap:5, background:'var(--accent)', border:'1px solid var(--border)', borderRadius:8, padding:'5px 10px', fontSize:11, color:'#fff', cursor:'pointer', fontWeight:500 }}>
+              <ArrowLeftIcon size={12} /> Voltar ao quadro
+            </button>
+          )}
+          <MenuBarra rotulo="Preparar o mês" Icone={RefreshCwIcon}>
+            <span className="fech-menu-titulo">Competência {compSel}</span>
+            <button onClick={handleGerarCompetencia} disabled={gerando} title="Gerar obrigações recorrentes desta competência (automático, todas as empresas)">
+              <RefreshCwIcon size={13} /> Gerar obrigações de {compSel}
+            </button>
+            <button onClick={() => setShowSugestoes(true)} title={`Obrigações de ${compSel} segundo o calendário oficial (Agenda Tributária, eSocial, SPED), para os regimes das suas empresas`}>
+              <SparklesIcon size={13} /> Sugestões do Assessor
+            </button>
+            <button onClick={() => setShowLoteObs(true)} title="Criar uma obrigação escolhida à mão pra várias empresas">
+              <ZapIcon size={13} /> Obrigações em lote
+            </button>
+            <button onClick={() => setVerPorObrigacao(true)} title="Ver por obrigação em quais empresas ela está e excluir as atribuídas por engano">
+              <ListChecksIcon size={13} /> Conferir e excluir por obrigação
+            </button>
+            <div className="fech-menu-sep" />
+            <span className="fech-menu-titulo">Tarefas em lote por módulo</span>
+            {departamentos.map(d => (
+              <button key={d.id} onClick={() => setLoteDept(d)}>{d.icone ? `${d.icone} ` : ''}{d.nome}</button>
+            ))}
+            <button onClick={() => setShowAddDept(true)}>+ Novo módulo</button>
+          </MenuBarra>
+          <MenuBarra rotulo="Importar" Icone={UploadCloudIcon}>
+            <GuiasEmailOneflow onRodando={setGuiasRodando} />
+            <label title="Sobe o PDF e identifica a empresa sozinho, sem precisar abrir ela antes" aria-disabled={enviandoDeclaracaoAuto}>
+              <BarChart3Icon size={13} /> Declaração do Simples (detecta a empresa)
+              <input type="file" accept=".pdf,application/pdf" style={{ display:'none' }} disabled={enviandoDeclaracaoAuto}
+                onChange={(e) => { handleUploadDeclaracaoAuto(e.target.files?.[0]); e.target.value = '' }} />
+            </label>
+            <label title="Sobe o PDF e identifica a empresa sozinho, sem precisar abrir ela antes" aria-disabled={enviandoSituacaoFiscalAuto}>
+              <FileTextIcon size={13} /> Situação Fiscal / CND (detecta a empresa)
+              <input type="file" accept=".pdf,application/pdf" multiple style={{ display:'none' }} disabled={enviandoSituacaoFiscalAuto}
+                onChange={(e) => { handleUploadSituacaoFiscalAuto(e.target.files); e.target.value = '' }} />
+            </label>
+          </MenuBarra>
         </div>
       </div>
 
@@ -661,7 +687,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
         {verPorObrigacao ? (
           <ObrigacoesPorObrigacao obrigacoes={obrigacoes} clientes={clientes} compSel={compSel} onExcluidas={fetchObrigacoes} />
         ) : (
-          <AndamentoFechamento rows={rows} obrigacoes={obrigacoes} compSel={compSel} statusGeral={statusGeral}
+          <AndamentoFechamento rows={rows} obrigacoes={obrigacoes} compSel={compSel} statusGeral={statusGeral} entregaEm={entregaEm}
             onAbrir={(c) => (onAbrirAba ? onAbrirAba(c.id) : openDrawer(c, null))} onMudarStatusGeral={handleMudarStatusGeral} />
         )}
 

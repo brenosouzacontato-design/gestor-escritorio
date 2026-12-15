@@ -82,6 +82,166 @@ export function contagensFechamento({ obrigacoes = [], tarefas = [], guias = [] 
   }
 }
 
+// ─── Régua única do fechamento ───────────────────────────────────────────────
+// Uma empresa anda por cinco etapas, calculadas das obrigações da competência e
+// das guias ligadas a elas (Central de Entregas):
+//   A fazer → Em produção → Pronto (tudo feito, falta enviar) → Entregue → Visto
+// "Aguardando cliente" não é etapa: é um sinal de bloqueio que vale em qualquer
+// uma. A marcação manual de entregue (cliente_entrega_competencia) não muda a
+// etapa: empresa marcada como entregue com algo em aberto continua na etapa
+// calculada, com o aviso "marcada como entregue".
+
+export const ETAPAS_FECHAMENTO = [
+  { id: 'a_fazer', rotulo: 'A fazer', desc: 'nada concluído ainda' },
+  { id: 'producao', rotulo: 'Em produção', desc: 'obrigações em andamento' },
+  { id: 'pronto', rotulo: 'Pronto', desc: 'tudo feito, falta enviar' },
+  { id: 'entregue', rotulo: 'Entregue', desc: 'guias enviadas ao cliente' },
+  { id: 'visto', rotulo: 'Visto', desc: 'cliente abriu todas as guias' },
+]
+const IDX_ETAPA = Object.fromEntries(ETAPAS_FECHAMENTO.map((e, i) => [e.id, i]))
+export const indiceEtapa = (id) => IDX_ETAPA[id] ?? -1
+
+// Situação de uma guia na Central de Entregas
+function situacaoGuia(g) {
+  if (g.aberto_em) return 'aberta'
+  if (g.entregue_em) return 'entregue'
+  if (g.entrega_erro) return 'falhou'
+  return 'a_entregar'
+}
+
+// Estado de uma obrigação juntando as guias ligadas a ela:
+//   na · pendente · vencida · concluida (feita, sem guia pra enviar) ·
+//   pronta (guia anexada, falta enviar) · falhou · enviada · vista
+export function estadoObrigacao(o, guiasDela = [], hoje = new Date()) {
+  const dias = diasAte(o.vencimento, hoje)
+  if (o.status === 'nao_aplica') return { estado: 'na', dias }
+  if (o.status !== 'concluido') {
+    return { estado: o.status === 'vencido' || (dias != null && dias < 0) ? 'vencida' : 'pendente', dias }
+  }
+  if (guiasDela.length === 0) return { estado: 'concluida', dias }
+  const sit = guiasDela.map(situacaoGuia)
+  if (sit.every((s) => s === 'aberta')) return { estado: 'vista', dias }
+  if (sit.every((s) => s === 'aberta' || s === 'entregue')) return { estado: 'enviada', dias }
+  if (sit.includes('falhou')) return { estado: 'falhou', dias }
+  return { estado: 'pronta', dias }
+}
+
+const FEITAS = new Set(['concluida', 'pronta', 'falhou', 'enviada', 'vista'])
+const ENVIADAS = new Set(['concluida', 'enviada', 'vista'])
+
+const ddmm = (data) => { const [, m, d] = String(data).slice(0, 10).split('-'); return `${d}/${m}` }
+export function textoPrazo(dias, vencimento) {
+  if (dias == null) return ''
+  if (dias < 0) return `venceu ${ddmm(vencimento)}`
+  if (dias === 0) return 'vence hoje'
+  if (dias === 1) return 'vence amanhã'
+  return `vence ${ddmm(vencimento)}`
+}
+
+// Ordem dos avisos "o que falta" na linha da empresa
+const ORDEM_TOM = { vencida: 0, falhou: 1, breve: 2, enviar: 3, cliente: 4, prazo: 5 }
+
+// Resumo de uma empresa na competência: etapa, contagens, o que falta e as
+// células da matriz (por título de obrigação).
+// obrigacoes: as da empresa NA competência; guias: as da empresa (listarGuias)
+export function resumoEmpresa({ obrigacoes = [], guias = [], marcadoEntregue = false, hoje = new Date() }) {
+  const porObrigacao = {}
+  for (const g of guias) if (g.obrigacao_id) (porObrigacao[g.obrigacao_id] ||= []).push(g)
+  const itens = obrigacoes.map((o) => ({
+    id: o.id, titulo: o.titulo || o.tipo || 'Obrigação', vencimento: o.vencimento || null,
+    cliente: atribuidaAoCliente(o), ...estadoObrigacao(o, porObrigacao[o.id], hoje),
+  }))
+  const validos = itens.filter((i) => i.estado !== 'na')
+  const conta = (set) => validos.filter((i) => set.has(i.estado)).length
+  const total = validos.length
+  const prontas = conta(FEITAS)
+  const entregues = conta(ENVIADAS)
+  const vistas = validos.filter((i) => i.estado === 'vista').length
+  const comGuia = validos.filter((i) => i.estado === 'vista' || i.estado === 'enviada').length
+  const vencidas = validos.filter((i) => i.estado === 'vencida').length
+  const breve = validos.filter((i) => i.estado === 'pendente' && i.dias != null && i.dias <= 3).length
+  const falhas = validos.filter((i) => i.estado === 'falhou').length
+
+  let etapa = null // null = sem obrigação na competência
+  if (total > 0) {
+    if (prontas < total) etapa = prontas === 0 ? 'a_fazer' : 'producao'
+    else if (entregues < total) etapa = 'pronto'
+    else etapa = comGuia > 0 && vistas === comGuia ? 'visto' : 'entregue'
+  }
+  // Marcada como entregue à mão com algo ainda em aberto: a etapa continua a
+  // calculada (é o que de fato falta) e a linha mostra o aviso da marcação.
+  const manual = !!marcadoEntregue && (etapa == null || indiceEtapa(etapa) < indiceEtapa('entregue'))
+
+  // O que falta: pendências e envios, no tom de cada um
+  const faltam = []
+  for (const i of validos) {
+    const prazo = textoPrazo(i.dias, i.vencimento)
+    if (i.estado === 'vencida') faltam.push({ id: i.id, tom: 'vencida', texto: [i.titulo, prazo || 'vencida'].join(' · '), dias: i.dias })
+    else if (i.estado === 'falhou') faltam.push({ id: i.id, tom: 'falhou', texto: `${i.titulo} · envio falhou`, dias: i.dias })
+    else if (i.estado === 'pronta') faltam.push({ id: i.id, tom: 'enviar', texto: `${i.titulo} · pronta, enviar`, dias: i.dias })
+    else if (i.estado === 'pendente') {
+      const tom = i.dias != null && i.dias <= 3 ? 'breve' : i.cliente ? 'cliente' : 'prazo'
+      faltam.push({ id: i.id, tom, texto: [i.titulo, prazo, i.cliente ? 'com o cliente' : ''].filter(Boolean).join(' · '), dias: i.dias })
+    }
+  }
+  faltam.sort((a, b) => ORDEM_TOM[a.tom] - ORDEM_TOM[b.tom] || (a.dias ?? Infinity) - (b.dias ?? Infinity) || a.texto.localeCompare(b.texto))
+
+  const celulas = {}
+  for (const i of itens) {
+    // mesma obrigação duas vezes na competência: fica a mais atrasada
+    const atual = celulas[i.titulo]
+    if (!atual || ORDEM_CELULA[i.estado] < ORDEM_CELULA[atual.estado]) celulas[i.titulo] = i
+  }
+
+  return { etapa, manual, total, prontas, entregues, vistas, vencidas, breve, falhas, faltam, celulas,
+    urgencia: vencidas * 100 + falhas * 10 + breve }
+}
+const ORDEM_CELULA = { vencida: 0, falhou: 1, pendente: 2, pronta: 3, concluida: 4, enviada: 5, vista: 6, na: 7 }
+
+// Última coisa que aconteceu na empresa na competência: { quando (ISO), texto }
+export function ultimaMudanca({ obrigacoes = [], guias = [], statusEm = null }) {
+  const cand = []
+  for (const o of obrigacoes) {
+    if (o.status === 'concluido' && o.updated_at) cand.push({ quando: o.updated_at, texto: `${o.titulo || o.tipo} concluída` })
+  }
+  for (const g of guias) {
+    const nome = g.titulo || g.obrigacoes?.titulo || 'Guia'
+    if (g.aberto_em) cand.push({ quando: g.aberto_em, texto: `Cliente abriu ${nome}` })
+    if (g.entregue_em) cand.push({ quando: g.entregue_em, texto: `${nome} enviada` })
+  }
+  if (statusEm) cand.push({ quando: statusEm, texto: 'Status mudado' })
+  const ts = (x) => Date.parse(x.quando) || 0
+  return cand.sort((a, b) => ts(b) - ts(a))[0] || null
+}
+
+// Dias úteis (seg–sex) do mês de `hoje`: [até hoje, no mês]. Sem feriados.
+export function diasUteisDoMes(hoje = new Date()) {
+  const ano = hoje.getFullYear(), mes = hoje.getMonth()
+  const ultimo = new Date(ano, mes + 1, 0).getDate()
+  let ate = 0, total = 0
+  for (let d = 1; d <= ultimo; d++) {
+    const sem = new Date(ano, mes, d).getDay()
+    if (sem === 0 || sem === 6) continue
+    total++
+    if (d <= hoje.getDate()) ate++
+  }
+  return [ate, total]
+}
+
+// Obrigações concluídas hoje e nos últimos 7 dias (pela última alteração da linha)
+export function concluidasRecentes(obrigacoes = [], hoje = new Date()) {
+  const inicioHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()).getTime()
+  const inicioSemana = inicioHoje - 6 * DIA
+  let dia = 0, semana = 0
+  for (const o of obrigacoes) {
+    if (o.status !== 'concluido' || !o.updated_at) continue
+    const t = Date.parse(o.updated_at)
+    if (t >= inicioHoje) dia++
+    if (t >= inicioSemana) semana++
+  }
+  return { hoje: dia, semana }
+}
+
 // Status geral primeiro na lista: a entregar, aguardando cliente, entregue
 export const ORDEM_STATUS_GERAL = { a_entregar: 0, aguardando_cliente: 1, entregue: 2 }
 
