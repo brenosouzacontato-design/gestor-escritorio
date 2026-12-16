@@ -73,7 +73,12 @@ exports.handler = async (event) => {
   if (!process.env.ANTHROPIC_API_KEY) return resposta(500, { error: 'ANTHROPIC_API_KEY não configurada nas variáveis de ambiente do Netlify.' });
 
   let body;
-  try { body = JSON.parse(event.body || '{}'); } catch { return resposta(400, { error: 'Body inválido.' }); }
+  // corpo em base64 quando o Netlify não reconhece o content-type como texto
+  const bruto = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : (event.body || '{}');
+  try { body = JSON.parse(bruto || '{}'); } catch (e) {
+    console.error('identificar-lancamentos: body inválido', e.message, { base64: !!event.isBase64Encoded, tamanho: bruto.length, contentType: event.headers?.['content-type'] });
+    return resposta(400, { error: 'Não consegui ler os dados enviados pela tela. Recarregue a página e tente de novo.' });
+  }
   const contas = Array.isArray(body.contas) ? body.contas : [];
   const grupos = Array.isArray(body.grupos) ? body.grupos.slice(0, MAX_GRUPOS) : [];
   if (!contas.length || !grupos.length) return resposta(400, { error: 'Envie contas e grupos.' });

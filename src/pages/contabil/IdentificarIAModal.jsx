@@ -88,7 +88,9 @@ export default function IdentificarIAModal({ empresaId, empresaNome, periodo, on
     setIa({ rodando: true, feitos: 0, total: lotes.length, erros: 0, modelo: null });
     const contaIdPorCodigo = (cod) => contaPorCodigo.get(cod)?.id ?? '';
     const regrasIA = base.regras.map((r) => ({ padrao: r.padrao, conta_codigo: base.contas.find((c) => c.id === r.conta_id)?.codigo })).filter((r) => r.conta_codigo);
-    const headers = { 'content-type': 'application/json', ...(await cabecalhosFunctions()) };
+    // cabecalhosFunctions já traz o Content-Type: repetir em minúsculas juntava os
+    // dois ("application/json, application/json") e o Netlify entregava o corpo em base64
+    const headers = await cabecalhosFunctions();
     let proximo = 0;
     async function trabalhador() {
       while (!cancelar.current && proximo < lotes.length) {
