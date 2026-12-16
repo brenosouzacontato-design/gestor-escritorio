@@ -61,3 +61,28 @@ test('transação válida e direção pela descrição', () => {
   assert.equal(transacaoValida({ data: '2026-09-01', valor: 0, tipo: 'entrada' }), false)
   assert.equal(corrigirTipoPelaDescricao({ descricao: 'Pix recebido - X', tipo: 'saida' }).tipo, 'entrada')
 })
+
+test('importação não duplica transação já gravada com espaço diferente no identificador', async () => {
+  const { inserirLancamentosEmLote, normalizarReferencia } = await import('../contabilExtrato.js')
+  assert.equal(normalizarReferencia('b|2026-10-30|saida|14.90|00019 238931544'), normalizarReferencia('b|2026-10-30|saida|14.90|00019238931544'))
+  const gravados = []
+  // client mínimo: o select de chaves já gravadas devolve a do extrato lido pela tela
+  const consulta = (resultado) => {
+    const q = { then: (ok) => Promise.resolve(resultado()).then(ok) }
+    for (const m of ['select', 'eq', 'not', 'gte', 'lte', 'order', 'range', 'insert']) q[m] = () => q
+    return q
+  }
+  const supabase = {
+    from: (tabela) => tabela === 'partidas_contabeis' ? consulta(() => ({ error: null })) : {
+      select: () => consulta(() => ({ data: [{ extrato_referencia: 'b|2026-10-30|saida|14.90|00019 238931544' }], error: null })),
+      upsert: (linhas) => consulta(() => { gravados.push(...linhas); return { data: linhas.map((l, i) => ({ ...l, id: `n${i}` })), error: null } }),
+    },
+  }
+  const itens = montarItensExtrato([
+    { data: '2026-10-30', descricao: 'Pix enviado - DISTRIBUIDORA MENEZES', valor: 14.9, tipo: 'saida', identificador: '00019238931544' },
+    { data: '2026-10-31', descricao: 'Pix enviado - CASA DE FRIOS', valor: 20, tipo: 'saida', identificador: '123' },
+  ], { contaBancoId: 'b', contaPendenteId: 'pend' })
+  const r = await inserirLancamentosEmLote(supabase, 'emp', itens)
+  assert.deepEqual(r, { criados: 1, pulados: 1 })
+  assert.deepEqual(gravados.map((l) => l.historico), ['Pix enviado - CASA DE FRIOS'])
+})
