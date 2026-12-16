@@ -12,7 +12,9 @@
 //     generica: havia guia paga ou de competência anterior pendente de entrega,
 //     então a mensagem não lista guias (só avisa que o painel foi atualizado)
 //
-// Deu certo: as guias da mensagem ficam entregues (entrega_canal 'painel') —
+// Deu certo: as guias e documentos da mensagem, e o resto que está no painel
+// ainda sem entrega (holerite, declaração, guia paga — avisoPainel.js →
+// outrosNoPainel), ficam entregues (entrega_canal 'painel') —
 // a Central de Entregas mostra "entregue" e, quando o cliente abre/baixa pelo
 // painel, "aberta". Falhou: grava entrega_erro nelas.
 // Exige login do escritório.

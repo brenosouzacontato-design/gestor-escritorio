@@ -108,6 +108,26 @@ async function documentosNovos(supabase, clienteId, agora = new Date()) {
 }
 const tituloDocumento = (d) => d.painel_titulo || d.tipo_documento_sugerido || d.nome_arquivo || 'Documento'
 
+// Tudo o que o cliente passa a ver no painel e ainda não consta como entregue,
+// além do que a mensagem lista: anexos de obrigação que não são guia
+// (holerite, declaração, recibo — os 'visivel'), guia já paga, parcela de
+// parcelamento e documento avulso anexado há mais tempo. Com o aviso enviado,
+// eles também ficam entregues pelo painel — senão a Central de Entregas os
+// mostrava "a entregar" para sempre. Os 'oculto' não vão para o painel.
+async function outrosNoPainel(supabase, clienteId, agora = new Date()) {
+  const desde = new Date(agora.getTime() - JANELA_DIAS * 24 * 60 * 60 * 1000).toISOString()
+  const base = () => supabase.from('documentos').select('*')
+    .eq('cliente_id', clienteId).eq('status', 'confirmado').is('entregue_em', null)
+  const [anexos, avulsos] = await Promise.all([
+    base().gte('confirmado_em', desde),
+    base().eq('painel_visivel', true), // sem a coluna no banco: erro → nenhum
+  ])
+  if (anexos.error) throw anexos.error
+  const lista = (anexos.data || []).filter((d) => (d.obrigacao_id || d.parcelamento_id) && d.painel_exibicao !== 'oculto')
+  for (const d of avulsos.error ? [] : avulsos.data || []) if (!lista.some((x) => x.id === d.id)) lista.push(d)
+  return lista
+}
+
 function tituloGuia(g) {
   if (g.obrigacoes) return g.obrigacoes.titulo || g.obrigacoes.tipo || 'Guia'
   if (g.parcelamentos) return `Parcelamento ${g.parcelamentos.origem || ''}`.trim()
@@ -162,4 +182,4 @@ function mensagemAviso(cliente, lista, link, { generica = false, documentos = []
   return linhas.join('\n')
 }
 
-module.exports = { ehImposto, guiasNovas, documentosNovos, tituloDocumento, mensagemAviso, tituloGuia, nomeCurto, competenciaAtual, guiaPaga }
+module.exports = { ehImposto, guiasNovas, documentosNovos, outrosNoPainel, tituloDocumento, mensagemAviso, tituloGuia, nomeCurto, competenciaAtual, guiaPaga }

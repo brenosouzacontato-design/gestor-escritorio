@@ -6,7 +6,7 @@
 
 const { enviarMensagem, numeroWhatsapp, horarioDeSilencio } = require('./whatsapp')
 const { linkCurtoPainel } = require('./linkCurtoPainel')
-const { guiasNovas, documentosNovos, tituloDocumento, mensagemAviso, tituloGuia, nomeCurto } = require('./avisoPainel')
+const { guiasNovas, documentosNovos, outrosNoPainel, tituloDocumento, mensagemAviso, tituloGuia, nomeCurto } = require('./avisoPainel')
 
 const resposta = (status, corpo) => ({ status, corpo })
 
@@ -38,6 +38,13 @@ async function entregarPainel(supabase, { clienteId, simular = false, forcar = f
     const envio = await enviarMensagem(destino, mensagem)
     const agora = new Date().toISOString()
     const entregues = [...guias, ...documentos]
+    // o resto do que está no painel e não estava entregue (holerite, declaração,
+    // guia paga...) também fica entregue — só quando a mensagem saiu
+    if (envio.sucesso) {
+      for (const d of await outrosNoPainel(supabase, clienteId)) {
+        if (!entregues.some((x) => x.id === d.id)) entregues.push(d)
+      }
+    }
     if (entregues.length) {
       const patch = envio.sucesso
         ? { aviso_painel_em: agora, entregue_em: agora, entrega_canal: 'painel', entrega_destino: destino, entrega_erro: null }
