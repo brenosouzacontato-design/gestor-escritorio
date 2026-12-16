@@ -38,6 +38,15 @@ const DICA_CELULA = {
   falhou: 'O envio da guia falhou', enviada: 'Guia enviada, o cliente ainda não abriu', vista: 'O cliente abriu a guia',
 }
 
+// Dica da célula enviada/vista: por onde chegou, quando, e quando o cliente viu
+function dicaEntrega(i) {
+  if (i.estado !== 'enviada' && i.estado !== 'vista') return ''
+  const partes = [i.viaPainel ? 'Entregue pelo painel' : 'Enviada ao cliente']
+  if (i.entregueEm) partes[0] += ` (${quandoCurto(i.entregueEm)})`
+  partes.push(i.estado === 'vista' ? `cliente viu${i.vistaEm ? ` (${quandoCurto(i.vistaEm)})` : ''}` : 'o cliente ainda não abriu')
+  return partes.join(' · ')
+}
+
 // "hoje, 09:40" · "ontem, 17:02" · "12/12"
 function quandoCurto(iso, agora = new Date()) {
   const d = new Date(iso)
@@ -342,8 +351,9 @@ function MatrizObrigacoes({ linhas, onAbrir }) {
                 const i = l.r.celulas[t]
                 if (!i) return <td key={t}><span className="fech-cel fech-cel-na" title="Não gerada nesta competência">—</span></td>
                 const breve = i.estado === 'pendente' && i.dias != null && i.dias <= 3
-                const texto = breve ? (i.dias === 0 ? 'Vence hoje' : i.dias === 1 ? 'Amanhã' : `Vence ${String(i.vencimento).slice(8, 10)}/${String(i.vencimento).slice(5, 7)}`) : CELULA[i.estado]
-                const dica = DICA_CELULA[i.estado] || (i.vencimento ? `Vencimento ${i.vencimento.split('-').reverse().join('/')}` : '')
+                const texto = breve ? (i.dias === 0 ? 'Vence hoje' : i.dias === 1 ? 'Amanhã' : `Vence ${String(i.vencimento).slice(8, 10)}/${String(i.vencimento).slice(5, 7)}`)
+                  : i.viaPainel && i.estado === 'enviada' ? 'No painel' : CELULA[i.estado]
+                const dica = dicaEntrega(i) || DICA_CELULA[i.estado] || (i.vencimento ? `Vencimento ${i.vencimento.split('-').reverse().join('/')}` : '')
                 return <td key={t}><span className={`fech-cel fech-cel-${breve ? 'breve' : i.estado}`} title={dica}>{texto}</span></td>
               })}
             </tr>

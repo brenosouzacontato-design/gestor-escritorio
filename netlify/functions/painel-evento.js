@@ -15,6 +15,7 @@ const { enviarMensagem } = require('./lib/whatsapp')
 const { clienteDoPainel } = require('./lib/autenticacao')
 const { descreverAparelho } = require('./lib/aparelho')
 const { enviarPushEscritorio } = require('./lib/gestorPush')
+const { outrosNoPainel } = require('./lib/avisoPainel')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -87,7 +88,8 @@ exports.handler = async (event) => {
 
     // cliente abriu o painel: as guias já entregues a ele passam a "viu no
     // painel" na Central de Entregas (documentos.visto_em,
-    // supabase-schema-entrega-visto.sql) — sem a coluna, segue como antes
+    // supabase-schema-entrega-visto.sql) — sem a coluna, segue como antes —
+    // e o que estava no painel sem entrega fica entregue pelo painel
     if (tipo === 'visualizacao') await marcarGuiasVistas(clienteId)
 
     const guia = tipo === 'download' && documentoId ? await marcarGuiaAberta(documentoId, clienteId) : null
@@ -123,10 +125,24 @@ exports.handler = async (event) => {
 }
 
 async function marcarGuiasVistas(clienteId) {
+  const agora = new Date().toISOString()
   const { error } = await supabase.from('documentos')
-    .update({ visto_em: new Date().toISOString() })
+    .update({ visto_em: agora })
     .eq('cliente_id', clienteId).not('entregue_em', 'is', null).is('visto_em', null)
   if (error) console.error('painel-evento visto_em:', error.message)
+  // o que está no painel e ainda não constava como entregue (o escritório pôs
+  // lá e não notificou, ou o aviso foi antes da guia): o cliente acabou de
+  // ver, então fica entregue pelo painel e visto agora
+  try {
+    const ids = (await outrosNoPainel(supabase, clienteId)).map((d) => d.id)
+    if (!ids.length) return
+    const { error: errEntrega } = await supabase.from('documentos')
+      .update({ entregue_em: agora, entrega_canal: 'painel', entrega_erro: null, visto_em: agora })
+      .in('id', ids).is('entregue_em', null)
+    if (errEntrega) console.error('painel-evento entregue pelo painel:', errEntrega.message)
+  } catch (e) {
+    console.error('painel-evento entregue pelo painel:', e.message)
+  }
 }
 
 // Marca a guia como aberta pelo cliente (colunas de

@@ -121,7 +121,9 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
   }, [clienteId])
 
   // prontas (anexadas) que falta entregar, a que vence primeiro no topo
-  const guiasPendentes = ordenarPorVencimento((guias || []).filter((g) => ['a_entregar', 'falhou'].includes(situacaoGuia(g))), (g) => g.vencimento)
+  // (as tiradas do painel — 'oculto' — não vão ao cliente)
+  const guiasPendentes = ordenarPorVencimento((guias || []).filter((g) => g.painel_exibicao !== 'oculto'
+    && ['a_entregar', 'falhou'].includes(situacaoGuia(g))), (g) => g.vencimento)
   const guiasSemAbrir = (guias || []).filter((g) => ['entregue', 'vista'].includes(situacaoGuia(g)))
   const trilha = trilhaEmpresa({ obrigacoes: obsComp, guias: guias || [], marcadoConcluido: statusManual.entregue, aguardando: statusManual.aguardando })
   const totalFalta = obsAbertas.length + guiasPendentes.length + tarefasAbertas.length + (nfsePend?.length || 0)

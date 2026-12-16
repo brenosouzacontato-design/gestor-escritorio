@@ -24,9 +24,10 @@ export const ETAPAS_TRILHA = [
 const feita = (o) => o.status === 'concluido' || o.status === 'nao_aplica'
 
 // Situação de uma guia anexada (linha de documentos), na ordem que interessa
+// ('aberta' também quando o cliente abriu o painel depois da entrega: visto_em)
 export function situacaoEntregaGuia(g) {
   if (g.aberto_em) return 'aberta'
-  if (g.entregue_em) return 'entregue'
+  if (g.entregue_em) return g.visto_em ? 'aberta' : 'entregue'
   if (g.entrega_erro) return 'falhou'
   return 'a_entregar'
 }
@@ -34,7 +35,9 @@ export function situacaoEntregaGuia(g) {
 // obrigacoes: as da empresa NA competência ({ status })
 // guias: documentos da empresa na competência ({ entregue_em, aberto_em, entrega_erro })
 // marcadoConcluido / aguardando: marcação manual do Fechamento
-export function trilhaEmpresa({ obrigacoes = [], guias = [], marcadoConcluido = false, aguardando = false }) {
+export function trilhaEmpresa({ obrigacoes = [], guias: todas = [], marcadoConcluido = false, aguardando = false }) {
+  // arquivo fora do painel ('oculto') e nunca mandado não é guia a entregar
+  const guias = todas.filter((g) => g.painel_exibicao !== 'oculto' || g.entregue_em || g.aberto_em)
   const total = obrigacoes.length
   const feitas = obrigacoes.filter(feita).length
   const vencidas = obrigacoes.filter((o) => o.status === 'vencido').length
