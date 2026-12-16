@@ -147,3 +147,29 @@ test('dias úteis e concluídas recentes', () => {
   ], hoje)
   assert.deepEqual(r, { hoje: 1, semana: 2 })
 })
+
+test('entrega pelo painel: ocultos não seguram, visto conta como vista e o canal aparece', () => {
+  const hoje = new Date('2026-12-16T12:00:00')
+  const ob = { status: 'concluido', vencimento: '2026-12-20' }
+  // guia entregue pelo painel + declaração oculta nunca enviada → enviada, via painel
+  let r = estadoObrigacao(ob, [
+    { entregue_em: '2026-12-10T10:00:00Z', entrega_canal: 'painel' },
+    { painel_exibicao: 'oculto' },
+  ], hoje)
+  assert.equal(r.estado, 'enviada')
+  assert.equal(r.viaPainel, true)
+  assert.equal(r.entregueEm, '2026-12-10T10:00:00Z')
+  // só oculto → nada a enviar
+  assert.equal(estadoObrigacao(ob, [{ painel_exibicao: 'oculto' }], hoje).estado, 'concluida')
+  // cliente abriu o painel depois da entrega → vista
+  r = estadoObrigacao(ob, [{ entregue_em: '2026-12-10T10:00:00Z', entrega_canal: 'painel', visto_em: '2026-12-11T09:00:00Z' }], hoje)
+  assert.equal(r.estado, 'vista')
+  assert.equal(r.vistaEm, '2026-12-11T09:00:00Z')
+  // WhatsApp não é via painel
+  assert.equal(estadoObrigacao(ob, [{ entregue_em: 'x', entrega_canal: 'whatsapp' }], hoje).viaPainel, false)
+  // falta entregar e contagens ignoram o oculto
+  assert.deepEqual(faltaEntregarEmpresa([{ id: 'd', painel_exibicao: 'oculto' }], hoje), [])
+  assert.deepEqual(contagensFechamento({ guias: [{ painel_exibicao: 'oculto' }, { entregue_em: 'x' }] }).docsEntregues, [1, 1])
+  // última mudança diz que foi pelo painel
+  assert.match(ultimaMudanca({ guias: [{ titulo: 'PGDAS', entregue_em: '2026-12-10T10:00:00Z', entrega_canal: 'painel' }] }).texto, /entregue pelo painel/)
+})

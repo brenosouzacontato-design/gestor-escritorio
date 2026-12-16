@@ -43,7 +43,7 @@ export function pendenciasEmpresa(obrigacoes = [], hoje = new Date()) {
 // Guias prontas (anexadas) que ainda não chegaram ao cliente: a entregar ou envio que falhou
 export function faltaEntregarEmpresa(guias = [], hoje = new Date()) {
   return guias
-    .filter((g) => !g.aberto_em && !g.entregue_em)
+    .filter((g) => !g.aberto_em && !g.entregue_em && g.painel_exibicao !== 'oculto')
     .map((g) => {
       const vencimento = g.vencimento || g.vencimento_guia || g.obrigacoes?.vencimento || null
       const titulo = [g.titulo || g.obrigacoes?.titulo || 'Guia', g.arquivo_rotulo].filter(Boolean).join(' · ')
@@ -70,7 +70,8 @@ export function tarefaDaCompetencia(t, competencia) {
 // de atividades (tarefas), obrigações (concluída ou N/A conta como feita), guias
 // entregues ao cliente (enviada ou já aberta) e guias que o cliente visualizou
 // (abriu o painel depois da entrega ou baixou/copiou a guia).
-export function contagensFechamento({ obrigacoes = [], tarefas = [], guias = [] }) {
+export function contagensFechamento({ obrigacoes = [], tarefas = [], guias: todas = [] }) {
+  const guias = todas.filter((g) => g.painel_exibicao !== 'oculto' || g.entregue_em || g.aberto_em)
   const obFeitas = obrigacoes.filter((o) => o.status === 'concluido' || o.status === 'nao_aplica').length
   const entregues = guias.filter((g) => g.entregue_em || g.aberto_em).length
   const vistas = guias.filter((g) => g.aberto_em || (g.entregue_em && g.visto_em)).length
@@ -101,27 +102,45 @@ export const ETAPAS_FECHAMENTO = [
 const IDX_ETAPA = Object.fromEntries(ETAPAS_FECHAMENTO.map((e, i) => [e.id, i]))
 export const indiceEtapa = (id) => IDX_ETAPA[id] ?? -1
 
-// Situação de uma guia na Central de Entregas
+// Situação de uma guia na Central de Entregas. 'vista': o cliente baixou/copiou
+// a guia ou abriu o painel depois da entrega (visto_em).
 function situacaoGuia(g) {
   if (g.aberto_em) return 'aberta'
-  if (g.entregue_em) return 'entregue'
+  if (g.entregue_em) return g.visto_em ? 'aberta' : 'entregue'
   if (g.entrega_erro) return 'falhou'
   return 'a_entregar'
 }
 
+// Arquivo tirado do painel (declaração, recibo… 'oculto') e nunca mandado ao
+// cliente não é envio pendente: não segura a obrigação em "Pronta".
+const paraOCliente = (g) => g.painel_exibicao !== 'oculto' || !!g.entregue_em || !!g.aberto_em
+
+const maisRecente = (datas) => datas.filter(Boolean).sort().pop() || null
+
 // Estado de uma obrigação juntando as guias ligadas a ela:
 //   na · pendente · vencida · concluida (feita, sem guia pra enviar) ·
 //   pronta (guia anexada, falta enviar) · falhou · enviada · vista
+// Enviada/vista trazem também como chegou: viaPainel (todas as entregues
+// foram pelo painel), entregueEm e vistaEm (a última de cada).
 export function estadoObrigacao(o, guiasDela = [], hoje = new Date()) {
   const dias = diasAte(o.vencimento, hoje)
   if (o.status === 'nao_aplica') return { estado: 'na', dias }
   if (o.status !== 'concluido') {
     return { estado: o.status === 'vencido' || (dias != null && dias < 0) ? 'vencida' : 'pendente', dias }
   }
-  if (guiasDela.length === 0) return { estado: 'concluida', dias }
-  const sit = guiasDela.map(situacaoGuia)
-  if (sit.every((s) => s === 'aberta')) return { estado: 'vista', dias }
-  if (sit.every((s) => s === 'aberta' || s === 'entregue')) return { estado: 'enviada', dias }
+  const guias = guiasDela.filter(paraOCliente)
+  if (guias.length === 0) return { estado: 'concluida', dias }
+  const sit = guias.map(situacaoGuia)
+  const entrega = () => {
+    const entregues = guias.filter((g) => g.entregue_em)
+    return {
+      viaPainel: entregues.length > 0 && entregues.every((g) => g.entrega_canal === 'painel'),
+      entregueEm: maisRecente(entregues.map((g) => g.entregue_em)),
+      vistaEm: maisRecente(guias.map((g) => g.aberto_em || g.visto_em)),
+    }
+  }
+  if (sit.every((s) => s === 'aberta')) return { estado: 'vista', dias, ...entrega() }
+  if (sit.every((s) => s === 'aberta' || s === 'entregue')) return { estado: 'enviada', dias, ...entrega() }
   if (sit.includes('falhou')) return { estado: 'falhou', dias }
   return { estado: 'pronta', dias }
 }
@@ -207,7 +226,8 @@ export function ultimaMudanca({ obrigacoes = [], guias = [], statusEm = null }) 
   for (const g of guias) {
     const nome = g.titulo || g.obrigacoes?.titulo || 'Guia'
     if (g.aberto_em) cand.push({ quando: g.aberto_em, texto: `Cliente abriu ${nome}` })
-    if (g.entregue_em) cand.push({ quando: g.entregue_em, texto: `${nome} enviada` })
+    else if (g.entregue_em && g.visto_em) cand.push({ quando: g.visto_em, texto: `Cliente viu ${nome} no painel` })
+    if (g.entregue_em) cand.push({ quando: g.entregue_em, texto: `${nome} ${g.entrega_canal === 'painel' ? 'entregue pelo painel' : 'enviada'}` })
   }
   if (statusEm) cand.push({ quando: statusEm, texto: 'Status mudado' })
   const ts = (x) => Date.parse(x.quando) || 0
