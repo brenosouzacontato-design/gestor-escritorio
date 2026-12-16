@@ -73,7 +73,7 @@ export const handler = async (event) => {
       whatsapp_decidido_em: agora,
       status: 'confirmado',
       confirmado_em: agora,
-      observacao_ia: [doc.observacao_ia, `[Extrato importado na contabilidade: ${res.criados} lançamento(s) na conta ${res.contaBanco.codigo} ${res.contaBanco.nome}.]`].filter(Boolean).join(' '),
+      observacao_ia: [doc.observacao_ia, `[Extrato importado na contabilidade: ${res.criados} lançamento(s) na conta ${res.contaBanco.codigo} ${res.contaBanco.nome}.${res.baixadas?.length ? ` Baixa no Extrato Bancário de ${res.baixadas.join(', ')}.` : ''}]`].filter(Boolean).join(' '),
     }).eq('id', doc.id)
     if (errDoc) console.error('importar-extrato-background: falha ao marcar o documento:', errDoc.message)
 
