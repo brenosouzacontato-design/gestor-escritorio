@@ -379,7 +379,7 @@ export default function ImportarExtratoTab({ empresaId }) {
       // não perder a transação, e fica pra conciliar depois nos Lançamentos
       const itens = montarItensExtrato(validas, { contaBancoId, contaPendenteId: contaPendente?.id });
 
-      const { criados, pulados } = await criarLancamentosEmLote(empresaId, itens);
+      const { criados, pulados, baixadas = [] } = await criarLancamentosEmLote(empresaId, itens);
 
       // reforça/aprende as regras de classificação com o que foi confirmado
       // agora (seja de uma regra já existente, sugestão ou escolha manual)
@@ -390,8 +390,11 @@ export default function ImportarExtratoTab({ empresaId }) {
 
       setTransacoes([]);
       setArquivo(null);
+      const avisoBaixa = baixadas.length ? ` Obrigação "Extrato Bancário" de ${baixadas.join(', ')} concluída.` : '';
       if (pulados > 0) {
-        setInfo(`${criados} lançamento${criados === 1 ? '' : 's'} gerado${criados === 1 ? '' : 's'}. ${pulados} já tinha${pulados === 1 ? '' : 'm'} sido importado${pulados === 1 ? '' : 's'} antes (mesma data/valor/descrição) e ${pulados === 1 ? 'foi' : 'foram'} ignorado${pulados === 1 ? '' : 's'}.`);
+        setInfo(`${criados} lançamento${criados === 1 ? '' : 's'} gerado${criados === 1 ? '' : 's'}. ${pulados} já tinha${pulados === 1 ? '' : 'm'} sido importado${pulados === 1 ? '' : 's'} antes (mesma data/valor/descrição) e ${pulados === 1 ? 'foi' : 'foram'} ignorado${pulados === 1 ? '' : 's'}.${avisoBaixa}`);
+      } else if (avisoBaixa) {
+        setInfo(`${criados} lançamento${criados === 1 ? '' : 's'} gerado${criados === 1 ? '' : 's'}.${avisoBaixa}`);
       }
     } catch (e) {
       setErro(e.message);

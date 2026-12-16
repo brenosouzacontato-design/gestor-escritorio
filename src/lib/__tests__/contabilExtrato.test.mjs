@@ -86,3 +86,28 @@ test('importação não duplica transação já gravada com espaço diferente no
   assert.deepEqual(r, { criados: 1, pulados: 1 })
   assert.deepEqual(gravados.map((l) => l.historico), ['Pix enviado - CASA DE FRIOS'])
 })
+
+test('extrato importado dá baixa na obrigação Extrato Bancário do mês', async () => {
+  const { baixarObrigacaoExtrato, competenciasDosItens } = await import('../contabilExtrato.js')
+  assert.deepEqual(competenciasDosItens([{ data: '2026-11-03' }, { data: '2026-11-30' }, { data: '2026-12-01' }]).sort(), ['11/2026', '12/2026'])
+  const chamadas = []
+  const obrigacoes = [
+    { id: 'ext', titulo: 'Extrato Bancário', tipo: 'Extrato Bancário', competencia: '11/2026', status: 'pendente' },
+    { id: 'pgdas', titulo: 'PGDAS', tipo: 'PGDAS', competencia: '11/2026', status: 'pendente' },
+  ]
+  const q = (tabela, resultado) => {
+    const b = { then: (ok, rej) => Promise.resolve(resultado).then(ok, rej) }
+    for (const m of ['select', 'eq', 'in', 'not', 'neq']) b[m] = (...a) => { chamadas.push([tabela, m, ...a]); return b }
+    b.update = (patch) => { chamadas.push([tabela, 'update', patch]); return b }
+    b.insert = (linhas) => { chamadas.push([tabela, 'insert', linhas]); return b }
+    return b
+  }
+  const supabase = { from: (t) => q(t, t === 'obrigacoes' ? { data: obrigacoes, error: null } : { error: null }) }
+  const r = await baixarObrigacaoExtrato(supabase, 'emp', [{ data: '2026-11-03' }])
+  assert.deepEqual(r, ['11/2026'])
+  const upd = chamadas.find((c) => c[0] === 'obrigacoes' && c[1] === 'update')
+  assert.equal(upd[2].status, 'concluido')
+  assert.deepEqual(chamadas.find((c) => c[0] === 'obrigacoes' && c[1] === 'in' && Array.isArray(c[3]) && c[3][0] === 'ext')?.[3], ['ext'])
+  // sem itens com data: nada
+  assert.deepEqual(await baixarObrigacaoExtrato(supabase, 'emp', []), [])
+})

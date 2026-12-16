@@ -23,7 +23,7 @@ import { PREFIXO_DISPONIVEL, ehContaPendente } from './planoContasConstantes';
 // Regras da importação de extrato compartilhadas com o servidor (extrato
 // enviado pelo grupo Documentos do WhatsApp) — ver src/lib/contabilExtrato.js.
 import {
-  extrairPadraoClassificacao, encontrarRegraAplicavel, inserirLancamentosEmLote, calcularDREPorContaCom,
+  extrairPadraoClassificacao, encontrarRegraAplicavel, inserirLancamentosEmLote, baixarObrigacaoExtrato, calcularDREPorContaCom,
 } from '../../lib/contabilExtrato';
 export { extrairPadraoClassificacao, encontrarRegraAplicavel };
 
@@ -328,8 +328,11 @@ export async function criarLancamento({ empresaId, data, historico, numeroDocume
 // (empresa_id, extrato_referencia) pra pular transações já importadas antes
 // (ON CONFLICT DO NOTHING) em vez de duplicar.
 // itens: [{ data, historico, numeroDocumento, origem, extratoReferencia, conciliado, partidas }]
+// Depois de gravar, dá baixa na obrigação "Extrato Bancário" do mês (baixadas).
 export async function criarLancamentosEmLote(empresaId, itens) {
-  return inserirLancamentosEmLote(supabase, empresaId, itens);
+  const r = await inserirLancamentosEmLote(supabase, empresaId, itens);
+  const baixadas = await baixarObrigacaoExtrato(supabase, empresaId, itens);
+  return { ...r, baixadas };
 }
 
 // Reclassifica um lançamento importado que caiu em "Valores a Identificar":

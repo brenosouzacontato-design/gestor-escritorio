@@ -173,6 +173,49 @@ export async function inserirLancamentosEmLote(supabase, empresaId, itens) {
   return { criados: lancamentosCriados.length, pulados: puladosAntes + (novos.length - lancamentosCriados.length) };
 }
 
+// Extrato importado dá baixa na obrigação "Extrato Bancário" da empresa nas
+// competências que ele cobre (mês das transações, "MM/AAAA"). A empresa da
+// contabilidade usa o mesmo id do cliente. Conclui as etapas, a obrigação e
+// registra no histórico; nunca derruba a importação (erro só vai pro console).
+// → competências baixadas, ex: ['11/2026']
+export const PARECE_OBRIGACAO_EXTRATO = /extrato\s+banc/i;
+export function competenciasDosItens(itens = []) {
+  const set = new Set();
+  for (const it of itens) {
+    const m = /^(\d{4})-(\d{2})/.exec(String(it?.data || ''));
+    if (m) set.add(`${m[2]}/${m[1]}`);
+  }
+  return [...set];
+}
+export async function baixarObrigacaoExtrato(supabase, empresaId, itens, { autor = 'Importação do extrato' } = {}) {
+  try {
+    const competencias = competenciasDosItens(itens);
+    if (!empresaId || !competencias.length) return [];
+    const { data, error } = await supabase.from('obrigacoes')
+      .select('id, titulo, tipo, competencia, status')
+      .eq('cliente_id', empresaId)
+      .in('competencia', competencias)
+      .not('status', 'in', '(concluido,nao_aplica)');
+    if (error) throw error;
+    const alvo = (data || []).filter((o) => PARECE_OBRIGACAO_EXTRATO.test(`${o.titulo || ''} ${o.tipo || ''}`));
+    if (!alvo.length) return [];
+    const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+    const ids = alvo.map((o) => o.id);
+    await supabase.from('etapas_obrigacao').update({ status: 'concluido', data_conclusao: hoje })
+      .in('obrigacao_id', ids).neq('status', 'concluido');
+    const { error: errOb } = await supabase.from('obrigacoes')
+      .update({ status: 'concluido', data_conclusao: hoje, updated_at: new Date().toISOString() }).in('id', ids);
+    if (errOb) throw errOb;
+    await supabase.from('historico_obrigacao')
+      .insert(alvo.map((o) => ({ obrigacao_id: o.id, autor, descricao: `Baixa pela importação do extrato (${o.competencia})` })))
+      .then(() => null, () => null);
+    return alvo.map((o) => o.competencia);
+  } catch (e) {
+    console.error('baixarObrigacaoExtrato:', e.message);
+    return [];
+  }
+}
+
 // Chave do extrato sem espaços e em maiúsculas: "00019 238931544" e
 // "00019238931544" são a mesma transação.
 export function normalizarReferencia(ref) {

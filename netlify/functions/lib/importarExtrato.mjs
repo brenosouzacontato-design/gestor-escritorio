@@ -24,7 +24,7 @@ import extrairExtratoIA from './extrairExtratoIA.js'
 import {
   corrigirTipoPelaDescricao, transacaoValida, encontrarRegraAplicavel, montarItensExtrato,
   inserirLancamentosEmLote, identificarBanco, acharContaBanco, proximoCodigoBanco, PREFIXO_BANCOS,
-  acharContaPendente, periodoDoExtrato,
+  acharContaPendente, periodoDoExtrato, baixarObrigacaoExtrato,
 } from '../../../src/lib/contabilExtrato.js'
 import { agruparEmLinhas, pareceExtratoNubank, interpretarExtratoNubank } from '../../../src/lib/extratoNubankRegras.js'
 import { pareceExtratoVendasMercadoPago, interpretarExtratoVendasMercadoPago } from '../../../src/lib/extratoMercadoPagoRegras.js'
@@ -250,6 +250,8 @@ export async function importarExtrato({ supabase, empresaId, pdfBytes, nomeArqui
   })
   const itens = montarItensExtrato(classificadas, { contaBancoId: contaBanco.id, contaPendenteId: contaPendente.id })
   const { criados, pulados } = await inserirLancamentosEmLote(supabase, empresaId, itens)
+  // obrigação "Extrato Bancário" do mês fica concluída
+  const baixadas = await baixarObrigacaoExtrato(supabase, empresaId, itens)
 
   // DRE e demais demonstrações ficam no OneFlow: aqui só o resumo do extrato
   const periodo = periodoDoExtrato(transacoes)
@@ -262,6 +264,7 @@ export async function importarExtrato({ supabase, empresaId, pdfBytes, nomeArqui
     total: transacoes.length,
     criados,
     pulados,
+    baixadas,
     classificadas: classificadas.filter((t) => t.conta_id).length,
     pendentes: classificadas.filter((t) => !t.conta_id).length,
     totalEntradas: soma('entrada'),
