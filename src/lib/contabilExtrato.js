@@ -123,8 +123,16 @@ export async function inserirLancamentosEmLote(supabase, empresaId, itens) {
     }
   }
 
-  const itensPorRef = new Map(itens.map((it) => [it.extratoReferencia, it]));
-  const linhas = itens.map((item) => ({
+  // O ON CONFLICT abaixo só pega chave idêntica. A mesma transação lida duas
+  // vezes pode vir com espaço a mais ou a menos no identificador (ex: a tela
+  // leu "00019 238931544" e o WhatsApp "00019238931544", ZAP BURGUER 10/2026)
+  // — por isso compara antes com as chaves já gravadas sem espaços/caixa.
+  const jaGravadas = await chavesJaImportadas(supabase, empresaId, itens);
+  const novos = itens.filter((it) => !jaGravadas.has(normalizarReferencia(it.extratoReferencia)));
+  const puladosAntes = itens.length - novos.length;
+
+  const itensPorRef = new Map(novos.map((it) => [it.extratoReferencia, it]));
+  const linhas = novos.map((item) => ({
     empresa_id: empresaId,
     data: item.data,
     historico: item.historico,
@@ -162,7 +170,34 @@ export async function inserirLancamentosEmLote(supabase, empresaId, itens) {
     if (error) throw error;
   }
 
-  return { criados: lancamentosCriados.length, pulados: itens.length - lancamentosCriados.length };
+  return { criados: lancamentosCriados.length, pulados: puladosAntes + (novos.length - lancamentosCriados.length) };
+}
+
+// Chave do extrato sem espaços e em maiúsculas: "00019 238931544" e
+// "00019238931544" são a mesma transação.
+export function normalizarReferencia(ref) {
+  return String(ref ?? '').replace(/\s+/g, '').toUpperCase();
+}
+
+// extrato_referencia já gravadas da empresa no período dos itens, normalizadas.
+async function chavesJaImportadas(supabase, empresaId, itens) {
+  const datas = itens.map((it) => it.data).filter(Boolean).sort();
+  const chaves = new Set();
+  if (!datas.length) return chaves;
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await supabase
+      .from('lancamentos_contabeis')
+      .select('extrato_referencia')
+      .eq('empresa_id', empresaId)
+      .not('extrato_referencia', 'is', null)
+      .gte('data', datas[0])
+      .lte('data', datas[datas.length - 1])
+      .order('id')
+      .range(de, de + 999);
+    if (error) throw error;
+    for (const l of data) chaves.add(normalizarReferencia(l.extrato_referencia));
+    if (data.length < 1000) return chaves;
+  }
 }
 
 // ---------- conta do banco ----------
