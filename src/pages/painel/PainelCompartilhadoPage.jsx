@@ -25,13 +25,14 @@ import { camposLidos, faltaLer } from '../../lib/recalculo';
 import {
   ehImposto, ehDas, diasParaVencer, competenciaOrdinal, somaValores, temValor,
   filtrarOutrasCompetencias, montarGuias, montarPendencias, chaveParcelamentoFiscal, montarHonorarios,
+  opcoesCompetenciaPainel, competenciaPermitida, competenciasParaLiberar,
   alertaVencida, alertaUrgente, indicadoresPainel, situacaoFiscalGeral, guiaSaiDaLista,
 } from './painelRegras';
 import {
   obterItensConsolidados, obterGerenciaisPorCompetencia, obterDadosGerenciais, obterDocumentosPorObrigacao,
   obterDocumentosPorTarefa, obterSituacaoFiscalMaisRecente, obterCndVigente, obterHistoricoFaturamento,
   obterUltimaVisualizacaoPainel, extrairValorGuia, obterHonorariosPainel, obterDocumentosFiscais,
-  definirSecoesOcultasPainel, atualizarDadosGerenciais, atualizarValorGuia, obterTarefasDoCliente,
+  definirSecoesOcultasPainel, definirCompetenciasPainel, atualizarDadosGerenciais, atualizarValorGuia, obterTarefasDoCliente,
   avisarEventoPainel, obterEventosPainel, obterRecadosPainel, salvarRecadoPainel, marcarGuiaPaga, salvarCodigosGuia,
   obterDocumentosPainel, anexarDocumentoPainel, definirDocumentoPainel,
 } from './painelApi';
@@ -106,19 +107,6 @@ function fmtDias(dias) {
   if (dias > 0) return `vence em ${dias} dia${dias !== 1 ? 's' : ''}`;
   return `venceu há ${Math.abs(dias)} dia${Math.abs(dias) !== 1 ? 's' : ''}`;
 }
-// inicio: 'AAAA-MM-DD' (clientes.inicio_escritorio) — nada antes do mês em que o cliente entrou
-function opcoesCompetencia(base, inicio = null) {
-  const [mesBase, anoBase] = base.split('/').map(Number);
-  const opcoes = [];
-  for (let i = 4; i >= -1; i--) {
-    const d = new Date(anoBase, mesBase - 1 - i, 1);
-    opcoes.push(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
-  }
-  if (!inicio) return opcoes;
-  const primeira = `${String(inicio).slice(5, 7)}/${String(inicio).slice(0, 4)}`;
-  const validas = opcoes.filter((c) => competenciaOrdinal(c) >= competenciaOrdinal(primeira));
-  return validas.length ? validas : [primeira];
-}
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 // Número digitado no modo de edição: aceita "1.234,56" e "1234.56". Vazio
 // vira null (apaga o valor); texto que não é número devolve undefined.
@@ -170,18 +158,29 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
   // Início do cliente no escritório: no link público vem da sessão; dentro do app, do banco
   // (sem a coluna no banco, a consulta falha e o seletor fica sem limite).
   const [inicioEscritorio, setInicioEscritorio] = useState(sessao ? sessao.inicio_escritorio || null : null);
+  // Competências que o escritório liberou para o cliente (clientes.painel_competencias);
+  // vazio = automático. Sem a coluna no banco, fica no automático.
+  const [liberadas, setLiberadas] = useState(sessao ? sessao.painel_competencias || [] : []);
   useEffect(() => {
     if (sessao) return undefined;
     let ativo = true;
-    supabase.from('clientes').select('inicio_escritorio').eq('id', clienteId).maybeSingle()
-      .then(({ data, error }) => { if (ativo && !error) setInicioEscritorio(data?.inicio_escritorio || null); });
+    const ler = (colunas) => supabase.from('clientes').select(colunas).eq('id', clienteId).maybeSingle();
+    ler('inicio_escritorio, painel_competencias')
+      .then((r) => (r.error ? ler('inicio_escritorio') : r))
+      .then(({ data, error }) => {
+        if (!ativo || error) return;
+        setInicioEscritorio(data?.inicio_escritorio || null);
+        setLiberadas(data?.painel_competencias || []);
+      });
     return () => { ativo = false; };
   }, [clienteId, sessao]);
-  const opcoesComp = opcoesCompetencia(competenciaInicial, inicioEscritorio);
+  const opcoesComp = opcoesCompetenciaPainel(competenciaInicial, { inicio: inicioEscritorio, liberadas, admin });
   const chaveOpcoes = opcoesComp.join();
-  // Link com competência anterior ao início: abre na primeira competência permitida
+  // Link com competência fora das permitidas (anterior ao início, ou não
+  // liberada pelo escritório): abre na permitida mais próxima
   useEffect(() => {
-    if (!chaveOpcoes.split(',').includes(competencia)) setCompetencia(chaveOpcoes.split(',')[0]);
+    const opcoes = chaveOpcoes.split(',');
+    if (!opcoes.includes(competencia)) setCompetencia(competenciaPermitida(opcoes, competencia));
   }, [chaveOpcoes, competencia]);
   const [dados, setDados] = useState(null);
   const [ultimaVisualizacao, setUltimaVisualizacao] = useState(undefined); // undefined = carregando/indisponível
@@ -538,7 +537,11 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
               <select value={competencia} onChange={(e) => setCompetencia(e.target.value)}
                 style={{ fontSize: 12, color: '#fff', background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.2)',
                   borderRadius: 6, padding: '5px 8px', fontWeight: 600 }}>
-                {opcoesComp.map((c) => <option key={c} value={c} style={{ color: '#000' }}>Competência {c}</option>)}
+                {opcoesComp.map((c) => (
+                  <option key={c} value={c} style={{ color: '#000' }}>
+                    Competência {c}{admin && liberadas.length > 0 && !liberadas.includes(c) ? ' (cliente não vê)' : ''}
+                  </option>
+                ))}
               </select>
               {admin && (
                 <button type="button" onClick={() => setAvisoAberto('painel')}
@@ -570,6 +573,20 @@ function PainelCompartilhado({ clienteId, competencia: competenciaInicial, admin
               Modo de edição — só você vê isso. Use o olho pra escolher o que o cliente enxerga, corrija os valores nos campos e escreva um recado em qualquer linha; tudo é salvo na hora.
               {erroEdicao && <div style={{ color: '#fff', fontWeight: 700, marginTop: 4 }}>⚠ {erroEdicao}</div>}
             </div>
+          )}
+          {editando && (
+            <PeriodosLiberados liberadas={liberadas}
+              onMudar={async (proxima) => {
+                const anterior = liberadas;
+                setLiberadas(proxima);
+                try {
+                  await definirCompetenciasPainel(clienteId, proxima);
+                  setErroEdicao(null);
+                } catch (e) {
+                  setLiberadas(anterior);
+                  setErroEdicao(`Não foi possível salvar os períodos: ${e.message}`);
+                }
+              }} />
           )}
           {admin && ultimaVisualizacao !== undefined && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 12, fontSize: 11, color: 'var(--navy-text)',
@@ -956,6 +973,54 @@ function AtivarNotificacoes({ clienteId }) {
 
 // Lado do escritório (prévia de dentro do app): manda uma notificação push
 // pros aparelhos em que o cliente ativou as notificações do painel.
+// Modo de edição: competências (períodos) que o cliente pode abrir no painel.
+// Nenhuma marcada = automático (as 4 anteriores à do link, a do link e a
+// seguinte). Cada clique salva na hora (clientes.painel_competencias).
+function PeriodosLiberados({ liberadas, onMudar }) {
+  const [aberto, setAberto] = useState(false);
+  const opcoes = competenciasParaLiberar(new Date(), liberadas);
+  const marcada = (c) => liberadas.includes(c);
+  const alternar = (c) => onMudar((marcada(c) ? liberadas.filter((x) => x !== c) : [...liberadas, c])
+    .sort((a, b) => competenciaOrdinal(a) - competenciaOrdinal(b)));
+  const resumo = liberadas.length === 0 ? 'Automático (últimos meses)'
+    : liberadas.length <= 4 ? liberadas.join(', ') : `${liberadas.length} competências`;
+  return (
+    <div style={{ marginTop: 8, fontSize: 11, color: 'var(--navy-text)', background: 'rgba(255,255,255,.08)', borderRadius: 6, padding: '6px 10px' }}>
+      <button type="button" onClick={() => setAberto((v) => !v)}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', background: 'none', border: 'none', padding: 0,
+          color: 'inherit', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+        <CalendarIcon size={12} />
+        <span>Períodos disponíveis para o cliente: <b style={{ color: '#fff' }}>{resumo}</b></span>
+        <span style={{ marginLeft: 'auto', textDecoration: 'underline' }}>{aberto ? 'fechar' : 'escolher'}</span>
+      </button>
+      {aberto && (
+        <div style={{ marginTop: 8 }}>
+          <div style={{ marginBottom: 6 }}>
+            Marque uma ou mais competências: o cliente só consegue abrir as marcadas. Sem nenhuma marcada, o seletor fica no automático.
+          </div>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {opcoes.map((c) => (
+              <button key={c} type="button" onClick={() => alternar(c)} aria-pressed={marcada(c)}
+                style={{ fontSize: 11, fontWeight: 700, borderRadius: 99, padding: '4px 10px', cursor: 'pointer',
+                  color: marcada(c) ? 'var(--navy)' : '#fff',
+                  background: marcada(c) ? '#fff' : 'transparent',
+                  border: `1px solid ${marcada(c) ? '#fff' : 'rgba(255,255,255,.3)'}` }}>
+                {marcada(c) ? '✓ ' : ''}{c}
+              </button>
+            ))}
+          </div>
+          {liberadas.length > 0 && (
+            <button type="button" onClick={() => onMudar([])}
+              style={{ marginTop: 8, fontSize: 11, color: '#fff', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>
+              Voltar ao automático
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EnviarNotificacao({ clienteId, competencia }) {
   const [aparelhos, setAparelhos] = useState(null); // null = tabela indisponível/carregando
   const [mensagem, setMensagem] = useState('');

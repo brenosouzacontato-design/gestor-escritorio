@@ -332,3 +332,50 @@ export function anexosPorObrigacao(docs) {
   for (const [id, principal] of Object.entries(porObrigacao)) principal.arquivos = todos[id];
   return porObrigacao;
 }
+
+
+// ---------- Competências do seletor do painel ----------
+
+const compDe = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+// Competências que o painel oferece no seletor do cabeçalho.
+//   base: competência do link ('MM/YYYY');
+//   inicio: clientes.inicio_escritorio ('AAAA-MM-DD') — nada antes do mês em que o cliente entrou;
+//   liberadas: clientes.painel_competencias — as competências que o escritório
+//     escolheu deixar disponíveis (uma ou mais). Vazia/null = automático: as 4
+//     anteriores à do link, a do link e a seguinte, como sempre foi;
+//   admin: a prévia de dentro do app vê o automático mais as liberadas (para
+//     conferir e mudar a escolha), sem o limite das liberadas.
+// Da mais antiga para a mais recente.
+export function opcoesCompetenciaPainel(base, { inicio = null, liberadas = null, admin = false } = {}) {
+  const [mesBase, anoBase] = base.split('/').map(Number);
+  let automaticas = [];
+  for (let i = 4; i >= -1; i--) automaticas.push(compDe(new Date(anoBase, mesBase - 1 - i, 1)));
+  if (inicio) {
+    const primeira = `${String(inicio).slice(5, 7)}/${String(inicio).slice(0, 4)}`;
+    const validas = automaticas.filter((c) => competenciaOrdinal(c) >= competenciaOrdinal(primeira));
+    automaticas = validas.length ? validas : [primeira];
+  }
+  const escolhidas = [...new Set((liberadas || []).filter((c) => /^\d{2}\/\d{4}$/.test(c || '')))];
+  if (escolhidas.length === 0) return automaticas;
+  const lista = admin ? [...new Set([...automaticas, ...escolhidas])] : escolhidas;
+  return lista.sort((a, b) => competenciaOrdinal(a) - competenciaOrdinal(b));
+}
+
+// Competência que o painel abre: a pedida, se está entre as opções; senão a
+// opção mais recente até ela; senão a primeira (pedida anterior a todas).
+export function competenciaPermitida(opcoes, pedida) {
+  if (!opcoes?.length) return pedida;
+  if (opcoes.includes(pedida)) return pedida;
+  const ate = opcoes.filter((c) => competenciaOrdinal(c) <= competenciaOrdinal(pedida));
+  return ate.length ? ate[ate.length - 1] : opcoes[0];
+}
+
+// Competências que o escritório pode liberar no modo de edição: os últimos
+// `meses` meses até o mês seguinte ao de `hoje`, mais as já liberadas fora
+// dessa janela. Da mais recente para a mais antiga.
+export function competenciasParaLiberar(hoje = new Date(), liberadas = [], meses = 13) {
+  const lista = [];
+  for (let i = -1; i < meses; i++) lista.push(compDe(new Date(hoje.getFullYear(), hoje.getMonth() - i, 1)));
+  return [...new Set([...lista, ...(liberadas || [])])].sort((a, b) => competenciaOrdinal(b) - competenciaOrdinal(a));
+}
