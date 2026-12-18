@@ -97,7 +97,7 @@ export default function AndamentoFechamento({ rows, todosClientes, carteiraAtual
       const status = statusGeral(c.id)
       const r = resumoEmpresa({ obrigacoes: obs, guias: guiasEmp, marcadoEntregue: status === 'entregue', hoje })
       return {
-        c, nome: c.nome, status, r, obs,
+        c, nome: c.nome, status, r, obs, guias: guiasEmp,
         aguardando: status === 'aguardando_cliente',
         ultima: ultimaMudanca({ obrigacoes: obs, guias: guiasEmp, statusEm: entregaEm?.get?.(c.id) }),
       }
@@ -189,8 +189,8 @@ export default function AndamentoFechamento({ rows, todosClientes, carteiraAtual
             </button>
           )}
           <button type="button" className="fech-alerta" onClick={() => setRelatorioAberto(true)}
-            title="PDF com o que falta em cada empresa, por carteira, para mandar no WhatsApp da equipe">
-            <FileTextIcon size={12} /> Relatório de pendências
+            title="PDF das pendências ou completo (com datas de conclusão, entrega e visualização), por carteira, para mandar no WhatsApp da equipe">
+            <FileTextIcon size={12} /> Relatórios
           </button>
           <div className="fech-visao" role="group" aria-label="Visão">
             <button type="button" aria-pressed={visao === 'lista'} className={visao === 'lista' ? 'ativo' : ''} onClick={() => escolherVisao('lista')}>Lista por empresa</button>
