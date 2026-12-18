@@ -10,8 +10,11 @@ import {
   obterHistoricoFaturamento, obterSituacaoFiscalMaisRecente, obterCndVigente, obterHonorariosPainel, avisarEventoPainel,
 } from './painelApi';
 import { baixarArquivoDaEmpresa } from '../documentos/documentosApi';
-import { ehImposto, ehDas, filtrarOutrasCompetencias, montarGuias } from './painelRegras';
-import { resumirEmpresa, consolidarGrupo } from './consolidadoGrupo';
+import {
+  ehImposto, ehDas, filtrarOutrasCompetencias, montarGuias, opcoesCompetenciaPainel, competenciaPermitida, competenciaOrdinal,
+} from './painelRegras';
+import { janela12Meses, analisarLimiteEmpresa, analisarLimiteGrupo, GRAVIDADE, LIMITE_SIMPLES, SUBLIMITE_SIMPLES } from './limiteSimples';
+import { resumirEmpresa, consolidarGrupo, nomeCurtoEmpresa } from './consolidadoGrupo';
 import { GraficoFaturamento } from './PainelClientePage';
 
 // Aba "Consolidado" do painel de grupo (PainelGrupoPage.jsx): as empresas do
@@ -37,7 +40,7 @@ async function carregarEmpresaConsolidado(chave, competencia, admin) {
     ? Promise.resolve(sessao)
     : db.from('clientes').select('nome, cnpj, regime, painel_secoes_ocultas').eq('id', clienteId).single()
       .then(({ data, error }) => { if (error) throw error; return data; });
-  const [cliente, consolidados, gerenciais, historico, situacaoFiscal, cndManual, honorarios] = await Promise.all([
+  const [cliente, consolidados, gerenciais, historico, situacaoFiscal, cndManual, honorarios, faturamentos12] = await Promise.all([
     clientePromise,
     obterItensConsolidados(clienteId, competencia, db),
     obterDadosGerenciais(clienteId, competencia, db).catch(() => null),
@@ -45,6 +48,8 @@ async function carregarEmpresaConsolidado(chave, competencia, admin) {
     obterSituacaoFiscalMaisRecente(clienteId, competencia, db).catch(() => null),
     obterCndVigente(clienteId, competencia, db).catch(() => null),
     obterHonorariosPainel(clienteId, competencia, db).catch(() => []),
+    // faturamento dos 12 meses até a competência: acumulado do ano e limite do Simples
+    obterGerenciaisPorCompetencia(clienteId, janela12Meses(competencia), db).catch(() => ({})),
   ]);
   const impostos = consolidados.obrigacoes.filter(ehImposto);
   const competenciasDas = [...new Set(impostos.filter(ehDas).map((o) => o.competencia).filter((c) => c && c !== competencia))];
@@ -55,7 +60,13 @@ async function carregarEmpresaConsolidado(chave, competencia, admin) {
   const gerenciaisPorComp = { ...gerenciaisOutras, ...(gerenciais ? { [competencia]: gerenciais } : {}) };
   const visiveis = filtrarOutrasCompetencias({ impostos, outrasObrigacoes: [], tarefasArea: [], anexos }, competencia);
   const guias = montarGuias({ impostos: visiveis.impostos, anexos, gerenciais, gerenciaisPorComp }, competencia);
-  return resumirEmpresa(chave, { cliente, guias, gerenciais: gerenciais && { ...gerenciais, competencia }, historico, situacaoFiscal, cndManual, honorarios });
+  const resumo = resumirEmpresa(chave, { cliente, guias, gerenciais: gerenciais && { ...gerenciais, competencia }, historico, situacaoFiscal, cndManual, honorarios });
+  // faturamento escondido do cliente (seção dos números do Simples) não entra na análise
+  const faturamentos = Object.fromEntries(Object.entries(faturamentos12)
+    .filter(([, d]) => d.faturamento_periodo != null).map(([c, d]) => [c, d.faturamento_periodo]));
+  resumo.limiteSimples = (cliente.painel_secoes_ocultas || []).includes('kpis') ? null
+    : analisarLimiteEmpresa({ faturamentos, competencia, regime: cliente.regime });
+  return resumo;
 }
 
 const fmt = (v) => Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -68,29 +79,33 @@ function fmtDias(dias) {
   if (dias > 0) return `vence em ${plural(dias, 'dia', 'dias')}`;
   return `venceu há ${plural(Math.abs(dias), 'dia', 'dias')}`;
 }
-// Últimas 6 competências até a do link (mesmo seletor do painel da empresa)
-function opcoesCompetencia(base) {
-  const [mes, ano] = base.split('/').map(Number);
-  const lista = [];
-  for (let i = 4; i >= -1; i--) {
-    const d = new Date(ano, mes - 1 - i, 1);
-    lista.push(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
-  }
-  return lista;
+// Competências do seletor: as que cada empresa oferece no próprio painel
+// (automático ou as liberadas pelo escritório — painelRegras.opcoesCompetenciaPainel), juntas.
+function opcoesDoGrupo(base, empresas, admin) {
+  const todas = new Set(empresas.flatMap((e) => opcoesCompetenciaPainel(base,
+    { inicio: e.inicio_escritorio, liberadas: e.painel_competencias, admin })));
+  return [...todas].sort((a, b) => competenciaOrdinal(a) - competenciaOrdinal(b));
 }
+// A empresa oferece essa competência no painel dela? (prévia do escritório: todas)
+const empresaOferece = (e, base, competencia, admin) => admin
+  || opcoesCompetenciaPainel(base, { inicio: e.inicio_escritorio, liberadas: e.painel_competencias }).includes(competencia);
 
 const COR_S = { ok: 'var(--ok)', warn: 'var(--warn)', danger: 'var(--danger)', neutral: 'var(--text1)' };
 const LISTA = { display: 'flex', flexDirection: 'column', gap: 6 };
 
 export default function ConsolidadoGrupo({ empresas, competencia: competenciaInicial, admin = false, onAbrirEmpresa }) {
-  const [competencia, setCompetencia] = useState(competenciaInicial);
+  const opcoes = opcoesDoGrupo(competenciaInicial, empresas, admin);
+  const [competencia, setCompetencia] = useState(() => competenciaPermitida(opcoes, competenciaInicial));
   const [resumos, setResumos] = useState(null); // [{ ...resumirEmpresa } | { id, nome, erro }]
+  // empresas em que o escritório não liberou a competência escolhida ficam de fora
+  const naCompetencia = empresas.filter((e) => empresaOferece(e, competenciaInicial, competencia, admin));
+  const foraDaCompetencia = empresas.filter((e) => !naCompetencia.includes(e));
 
-  const chaveEmpresas = empresas.map((e) => e.id).join(',');
+  const chaveEmpresas = naCompetencia.map((e) => e.id).join(',');
   useEffect(() => {
     let ativo = true;
     setResumos(null);
-    Promise.all(empresas.map((e) => carregarEmpresaConsolidado(e.id, competencia, admin)
+    Promise.all(naCompetencia.map((e) => carregarEmpresaConsolidado(e.id, competencia, admin)
       .catch((erro) => ({ id: e.id, nome: e.nome, erro: erro.message }))))
       .then((lista) => ativo && setResumos(lista));
     return () => { ativo = false; };
@@ -119,6 +134,7 @@ export default function ConsolidadoGrupo({ empresas, competencia: competenciaIni
   const ok = (resumos || []).filter((r) => !r.erro);
   const comErro = (resumos || []).filter((r) => r.erro);
   const total = resumos && consolidarGrupo(ok);
+  const limite = resumos && analisarLimiteGrupo(ok.filter((r) => r.limiteSimples).map((r) => ({ id: r.id, nome: r.nome, ...r.limiteSimples })), competencia);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '24px 12px' }}>
@@ -144,7 +160,7 @@ export default function ConsolidadoGrupo({ empresas, competencia: competenciaIni
           <select value={competencia} onChange={(e) => setCompetencia(e.target.value)}
             style={{ fontSize: 12, color: '#fff', background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.2)',
               borderRadius: 6, padding: '5px 8px', fontWeight: 600 }}>
-            {opcoesCompetencia(competenciaInicial).map((c) => <option key={c} value={c} style={{ color: '#000' }}>Competência {c}</option>)}
+            {opcoes.map((c) => <option key={c} value={c} style={{ color: '#000' }}>Competência {c}</option>)}
           </select>
         </div>
 
@@ -155,6 +171,12 @@ export default function ConsolidadoGrupo({ empresas, competencia: competenciaIni
               {comErro.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--warn)', background: 'var(--warn-dim)', borderRadius: 'var(--r-md)', padding: '8px 12px' }}>
                   Não consegui carregar {comErro.map((r) => r.nome || 'uma empresa').join(', ')}: fica de fora da soma. ({comErro[0].erro})
+                </div>
+              )}
+
+              {foraDaCompetencia.length > 0 && (
+                <div style={{ fontSize: 12, color: 'var(--text2)', background: 'var(--surface2)', borderRadius: 'var(--r-md)', padding: '8px 12px' }}>
+                  A competência {competencia} não está disponível para {foraDaCompetencia.map((e) => nomeCurtoEmpresa(e.nome)).join(', ')}: fica de fora da soma.
                 </div>
               )}
 
@@ -182,6 +204,11 @@ export default function ConsolidadoGrupo({ empresas, competencia: competenciaIni
                     : `${plural(total.pagos.qtd, 'imposto', 'impostos')} em ${plural(total.pagos.empresas, 'empresa', 'empresas')}`}
                   s={total.pagos.qtd > 0 ? 'ok' : 'neutral'} />
               </div>
+
+              {/* ── Faturamento acumulado e limite do Simples Nacional ── */}
+              {limite?.acumuladoAno != null && (
+                <LimiteSimplesGrupo limite={limite} competencia={competencia} onAbrirEmpresa={onAbrirEmpresa} />
+              )}
 
               {/* ── Faturamento do grupo ── */}
               {(total.faturamento != null || total.historico.length > 0) && (
@@ -281,6 +308,102 @@ export default function ConsolidadoGrupo({ empresas, competencia: competenciaIni
         </div>
       </div>
     </div>
+  );
+}
+
+// Cor do alerta de limite: verde ok; amarelo perto do limite / projeção; vermelho passou.
+const corLimite = (nivel) => (!nivel || nivel === 'ok' ? 'ok' : GRAVIDADE[nivel] >= 3 || nivel === 'sublimite' ? 'danger' : 'warn');
+const ROTULO_NIVEL = {
+  ok: 'Dentro do limite', atencao: 'Atenção', projecao: 'Projeção acima', sublimite: 'Acima do sublimite',
+  sublimite20: 'Sublimite +20%', excedido: 'Limite ultrapassado', excedido20: 'Limite +20%',
+};
+const fmtMes = (c) => ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(c.slice(0, 2)) - 1];
+
+// Faturamento acumulado do grupo no ano frente ao limite do Simples Nacional
+// (limiteSimples.js): barra com o sublimite e o limite, projeção do ano e a
+// parte de cada empresa. A soma conta porque, com sócio em comum (mais de 10%),
+// a receita das empresas junta para o limite.
+function LimiteSimplesGrupo({ limite, competencia, onAbrirEmpresa }) {
+  const cor = corLimite(limite.nivel);
+  const escala = LIMITE_SIMPLES * 1.25;
+  const pos = (v) => `${Math.min(100, (Math.max(0, v) / escala) * 100)}%`;
+  const periodo = `jan–${fmtMes(competencia)}/${limite.ano}`;
+  return (
+    <Secao titulo={`Limite do Simples Nacional — acumulado ${limite.ano}`}
+      icone={cor === 'ok' ? <TrendingUpIcon size={14} /> : <AlertTriangleIcon size={14} />}
+      extra={<span style={{ fontSize: 10.5, fontWeight: 700, borderRadius: 99, padding: '3px 9px', color: COR_S[cor], background: `var(--${cor}-dim)` }}>
+        {ROTULO_NIVEL[limite.nivel] || ''}
+      </span>}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: 12, color: COR_S[cor], background: `var(--${cor}-dim)`, borderRadius: 'var(--r-md)', padding: '9px 12px', fontWeight: 600 }}>
+          {limite.mensagem}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+          <Mini label={`Acumulado do grupo (${periodo})`} valor={fmt(limite.acumuladoAno)} cor={COR_S[cor]} />
+          <Mini label="Do limite de R$ 4,8 mi" valor={fmtPct(limite.percentual)} />
+          <Mini label="Projeção do ano" valor={limite.projecaoAno == null ? '—' : fmt(limite.projecaoAno)} />
+          <Mini label="Últimos 12 meses" valor={fmt(limite.ultimos12)} />
+        </div>
+
+        {/* barra: acumulado, projeção (tracejada), sublimite e limite */}
+        <div>
+          <div style={{ position: 'relative', height: 14, background: 'var(--surface2)', borderRadius: 99, overflow: 'hidden' }}>
+            {limite.projecaoAno > limite.acumuladoAno && (
+              <div style={{ position: 'absolute', inset: 0, width: pos(limite.projecaoAno), borderRadius: 99,
+                background: `repeating-linear-gradient(45deg, var(--${cor}-dim), var(--${cor}-dim) 4px, transparent 4px, transparent 8px)` }} />
+            )}
+            <div style={{ position: 'absolute', inset: 0, width: pos(limite.acumuladoAno), background: COR_S[cor], borderRadius: 99 }} />
+            {[SUBLIMITE_SIMPLES, LIMITE_SIMPLES].map((v) => (
+              <div key={v} style={{ position: 'absolute', top: 0, bottom: 0, left: pos(v), width: 2, background: 'var(--text2)' }} />
+            ))}
+          </div>
+          <div style={{ position: 'relative', height: 14, fontSize: 9.5, color: 'var(--text3)', fontWeight: 600 }}>
+            <span style={{ position: 'absolute', left: pos(SUBLIMITE_SIMPLES), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>sublimite 3,6 mi</span>
+            <span style={{ position: 'absolute', left: pos(LIMITE_SIMPLES), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>limite 4,8 mi</span>
+          </div>
+        </div>
+
+        <div style={LISTA}>
+          {limite.empresas.map((e) => {
+            const c = corLimite(e.nivel);
+            const alertaPropria = e.nivel && e.nivel !== 'ok';
+            return (
+              <button key={e.id} type="button" onClick={() => onAbrirEmpresa(e.id)}
+                style={{ ...estiloLinha(alertaPropria ? COR_S[c] : 'var(--border2)'), flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--text1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {e.nome}{e.mei && <span style={{ fontWeight: 500, color: 'var(--text3)' }}> · MEI</span>}
+                  </div>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text1)', whiteSpace: 'nowrap' }}>{fmt(e.acumuladoAno)}</span>
+                  <ChevronRightIcon size={15} style={{ color: 'var(--text3)', flexShrink: 0 }} />
+                </div>
+                <div style={{ height: 6, background: 'var(--surface2)', borderRadius: 99, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${Math.min(100, e.participacao)}%`, background: 'var(--accent)', borderRadius: 99 }} />
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 10.5, color: 'var(--text3)' }}>
+                  <span>{fmtPct(e.participacao)} do grupo</span>
+                  <span>· {plural(e.mesesDeclarados, 'mês declarado', 'meses declarados')}</span>
+                  {e.projecaoAno != null && <span>· projeção {fmt(e.projecaoAno)}</span>}
+                  {alertaPropria && <span style={{ color: COR_S[c], fontWeight: 700 }}>· {e.mei ? 'Limite MEI: ' : ''}{ROTULO_NIVEL[e.nivel]}</span>}
+                </div>
+                {alertaPropria && GRAVIDADE[e.nivel] >= GRAVIDADE.sublimite && (
+                  <div style={{ fontSize: 11, color: COR_S[c] }}>{e.mensagem}</div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ fontSize: 10.5, color: 'var(--text3)', lineHeight: 1.5 }}>
+          Soma do faturamento das Declarações do Simples de cada empresa em {periodo}.
+          {limite.parcial && ' Algumas empresas ainda não têm a declaração de todos os meses: a soma é parcial.'}
+          {limite.semDeclaracao.length > 0 && ` Sem declaração no ano: ${limite.semDeclaracao.map((e) => e.nome).join(', ')}.`}
+          {' '}Quando o sócio tem mais de 10% em outra empresa, o faturamento das empresas é somado para o limite do Simples (LC 123, art. 3º, § 4º).
+          A projeção repete a média dos meses declarados até dezembro.
+        </div>
+      </div>
+    </Secao>
   );
 }
 

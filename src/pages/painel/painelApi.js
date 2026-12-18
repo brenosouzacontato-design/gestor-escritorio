@@ -350,6 +350,19 @@ export async function definirSecoesOcultasPainel(clienteId, secoesOcultas) {
   if (error) throw error;
 }
 
+// Competências que o cliente pode abrir no painel (uma ou mais, 'MM/AAAA');
+// lista vazia volta ao automático. Ver supabase-schema-painel-competencias.sql.
+export async function definirCompetenciasPainel(clienteId, competencias) {
+  const lista = competencias?.length ? competencias : null;
+  const { error } = await supabase.from('clientes').update({ painel_competencias: lista }).eq('id', clienteId);
+  if (error) {
+    if (/painel_competencias/.test(error.message || '')) {
+      throw new Error('falta rodar supabase-schema-painel-competencias.sql no Supabase');
+    }
+    throw error;
+  }
+}
+
 // Correção manual, pelo escritório, dos números da Declaração do Simples
 // que aparecem no painel (modo de edição de PainelCompartilhadoPage) — a
 // leitura por IA às vezes erra um valor. `patch` só com as colunas alteradas.

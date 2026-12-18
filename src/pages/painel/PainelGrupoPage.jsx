@@ -33,7 +33,10 @@ export default function PainelGrupoPage({ clienteIds, competencia, versao, empre
 
   useEffect(() => {
     if (admin) {
-      supabase.from('clientes').select('id, nome, cnpj').in('id', clienteIds)
+      // sem a coluna painel_competencias no banco, lê sem ela
+      const ler = (colunas) => supabase.from('clientes').select(colunas).in('id', clienteIds);
+      ler('id, nome, cnpj, inicio_escritorio, painel_competencias')
+        .then((r) => (r.error ? ler('id, nome, cnpj') : r))
         .then(({ data }) => {
           const porId = new Map((data || []).map((c) => [c.id, c]));
           setEmpresas(clienteIds.map((id) => porId.get(id)).filter(Boolean));
@@ -42,7 +45,7 @@ export default function PainelGrupoPage({ clienteIds, competencia, versao, empre
     }
     // token que não abre (trocado pelo escritório) some da barra
     Promise.all(clienteIds.map((token) => sessaoDoToken(token)
-      .then((s) => ({ id: token, nome: s.nome, cnpj: s.cnpj }))
+      .then((s) => ({ id: token, nome: s.nome, cnpj: s.cnpj, inicio_escritorio: s.inicio_escritorio || null, painel_competencias: s.painel_competencias || null }))
       .catch(() => null)))
       .then((lista) => setEmpresas(lista.filter(Boolean)));
   }, [clienteIds.join(','), admin]);

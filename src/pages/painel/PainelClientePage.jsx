@@ -14,6 +14,7 @@ import { abrirLinkAssinado, baixarComNome } from '../documentos/documentosApi';
 // import circular de propósito (só usado na renderização): as chaves das linhas
 // do relatório são as mesmas do painel novo, então ocultar lá oculta aqui também
 import { montarPendencias, chaveParcelamentoFiscal } from './PainelCompartilhadoPage';
+import { opcoesCompetenciaPainel, competenciaPermitida } from './painelRegras';
 import {
   obterResumoObrigacoes, obterResumoTarefas, obterResumoFinanceiro, obterDadosGerenciais,
   obterDocumentosPorObrigacao, obterSituacaoFiscal, obterHistoricoFaturamento, obterCndManual,
@@ -90,19 +91,6 @@ function fmtDiasParaVencer(dias) {
 // "MM/YYYY" -> primeiro/último dia do mês (formato usado por
 // calcularDREPorConta/listarLancamentosAIdentificar, que trabalham com
 // intervalo de datas, não competência-texto).
-// Algumas competências pra trás e uma pra frente da que veio no link
-// (ver opcoesCompetencia no seletor do cabeçalho) — o cliente pode querer
-// olhar um mês anterior sem precisar de um link novo pra cada competência.
-function opcoesCompetencia(base) {
-  const [mesBase, anoBase] = base.split('/').map(Number);
-  const opcoes = [];
-  for (let i = 4; i >= -1; i--) {
-    const d = new Date(anoBase, mesBase - 1 - i, 1);
-    opcoes.push(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
-  }
-  return opcoes;
-}
-
 function competenciaParaPeriodo(competencia) {
   const [mes, ano] = competencia.split('/').map(Number);
   const dataInicio = `${ano}-${String(mes).padStart(2, '0')}-01`;
@@ -173,7 +161,14 @@ export default function PainelClientePage(props) {
 
 function PainelCliente({ clienteId, competencia: competenciaInicial, admin = false, sessao = null }) {
   const [competencia, setCompetencia] = useState(competenciaInicial);
-  const opcoesComp = opcoesCompetencia(competenciaInicial);
+  // no link público, só as competências que o escritório liberou (clientes.painel_competencias;
+  // vazio = automático) — a escolha é feita no painel novo (PainelCompartilhadoPage)
+  const opcoesComp = opcoesCompetenciaPainel(competenciaInicial, { liberadas: sessao?.painel_competencias, admin });
+  const chaveOpcoes = opcoesComp.join();
+  useEffect(() => {
+    const opcoes = chaveOpcoes.split(',');
+    if (!opcoes.includes(competencia)) setCompetencia(competenciaPermitida(opcoes, competencia));
+  }, [chaveOpcoes, competencia]);
   const [cliente, setCliente] = useState(null); // {nome, cnpj, regime, carteira, painel_secoes_ocultas}
   const [editandoPainel, setEditandoPainel] = useState(false);
   const [aba, setAba] = useState('resumo'); // 'resumo' | nome do módulo | 'cnd'
