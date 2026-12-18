@@ -686,7 +686,7 @@ export default function Empresas({ onOpenTarefas, onOpenCadastro, onAbrirAba, cl
         {verPorObrigacao ? (
           <ObrigacoesPorObrigacao obrigacoes={obrigacoes} clientes={clientes} compSel={compSel} onExcluidas={fetchObrigacoes} />
         ) : (
-          <AndamentoFechamento rows={rows} obrigacoes={obrigacoes} compSel={compSel} statusGeral={statusGeral} entregaEm={entregaEm}
+          <AndamentoFechamento rows={rows} todosClientes={clientes} carteiraAtual={carteira} obrigacoes={obrigacoes} compSel={compSel} statusGeral={statusGeral} entregaEm={entregaEm}
             onAbrir={(c) => (onAbrirAba ? onAbrirAba(c.id) : openDrawer(c, null))} onMudarStatusGeral={handleMudarStatusGeral} />
         )}
 
