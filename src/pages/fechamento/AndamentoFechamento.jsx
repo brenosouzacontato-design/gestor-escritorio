@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckIcon, InboxIcon, PauseIcon, XIcon } from 'lucide-react'
+import { CheckIcon, FileTextIcon, InboxIcon, PauseIcon, XIcon } from 'lucide-react'
+import RelatorioPendenciasModal from './RelatorioPendenciasModal'
 import { guiasPorEmpresa } from '../../lib/trilhaFechamento'
 import {
   ETAPAS_FECHAMENTO, indiceEtapa, resumoEmpresa, ultimaMudanca, diasUteisDoMes, concluidasRecentes,
@@ -61,7 +62,10 @@ function quandoCurto(iso, agora = new Date()) {
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 
-export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusGeral, entregaEm, onAbrir, onMudarStatusGeral }) {
+// todosClientes: todas as empresas (sem a busca e a carteira da tela) — o
+// relatório de pendências escolhe a carteira por conta própria.
+export default function AndamentoFechamento({ rows, todosClientes, carteiraAtual = 'todas', obrigacoes, compSel, statusGeral, entregaEm, onAbrir, onMudarStatusGeral }) {
+  const [relatorioAberto, setRelatorioAberto] = useState(false)
   const [guias, setGuias] = useState([])
   const [erroGuias, setErroGuias] = useState(null)
   // Até as guias chegarem, obrigação concluída parece "entregue": os números esperam
@@ -84,10 +88,10 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
   const escolherVisao = (v) => { setVisao(v); try { localStorage.setItem(CHAVE_VISAO, v) } catch { /* sem localStorage */ } }
   const alternarFiltro = (tipo, id) => setFiltro((f) => (f && f.tipo === tipo && f.id === id ? null : { tipo, id }))
 
-  const linhas = useMemo(() => {
+  const linhasTodas = useMemo(() => {
     const hoje = new Date()
     const porEmpresa = guiasPorEmpresa(guias)
-    return rows.map(({ c }) => {
+    return (todosClientes || rows.map(({ c }) => c)).map((c) => {
       const obs = obrigacoes.filter((o) => o.cliente_id === c.id && o.competencia === compSel)
       const guiasEmp = porEmpresa[c.id] || []
       const status = statusGeral(c.id)
@@ -98,7 +102,11 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
         ultima: ultimaMudanca({ obrigacoes: obs, guias: guiasEmp, statusEm: entregaEm?.get?.(c.id) }),
       }
     })
-  }, [rows, obrigacoes, compSel, guias, statusGeral, entregaEm])
+  }, [todosClientes, rows, obrigacoes, compSel, guias, statusGeral, entregaEm])
+  const linhas = useMemo(() => {
+    const porId = new Map(linhasTodas.map((l) => [l.c.id, l]))
+    return rows.map(({ c }) => porId.get(c.id)).filter(Boolean)
+  }, [linhasTodas, rows])
 
   const passa = (l) => {
     if (!filtro) return true
@@ -180,12 +188,20 @@ export default function AndamentoFechamento({ rows, obrigacoes, compSel, statusG
               <XIcon size={12} /> Limpar filtro · {rotuloFiltro}
             </button>
           )}
+          <button type="button" className="fech-alerta" onClick={() => setRelatorioAberto(true)}
+            title="PDF com o que falta em cada empresa, por carteira, para mandar no WhatsApp da equipe">
+            <FileTextIcon size={12} /> Relatório de pendências
+          </button>
           <div className="fech-visao" role="group" aria-label="Visão">
             <button type="button" aria-pressed={visao === 'lista'} className={visao === 'lista' ? 'ativo' : ''} onClick={() => escolherVisao('lista')}>Lista por empresa</button>
             <button type="button" aria-pressed={visao === 'matriz'} className={visao === 'matriz' ? 'ativo' : ''} onClick={() => escolherVisao('matriz')}>Matriz por obrigação</button>
           </div>
         </div>
         {!guiasCarregadas && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }}>Carregando as guias da Central de Entregas…</p>}
+        {relatorioAberto && (
+          <RelatorioPendenciasModal linhas={linhasTodas} competencia={compSel} carteiraInicial={carteiraAtual}
+            guiasCarregadas={guiasCarregadas} onClose={() => setRelatorioAberto(false)} />
+        )}
         {erroGuias && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text3)' }} title={erroGuias}>Guias indisponíveis agora: o que foi enviado ou visto pelo cliente pode estar incompleto.</p>}
       </div>
 

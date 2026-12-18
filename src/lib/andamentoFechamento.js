@@ -195,12 +195,14 @@ export function resumoEmpresa({ obrigacoes = [], guias = [], marcadoEntregue = f
   const faltam = []
   for (const i of validos) {
     const prazo = textoPrazo(i.dias, i.vencimento)
-    if (i.estado === 'vencida') faltam.push({ id: i.id, tom: 'vencida', texto: [i.titulo, prazo || 'vencida'].join(' · '), dias: i.dias })
-    else if (i.estado === 'falhou') faltam.push({ id: i.id, tom: 'falhou', texto: `${i.titulo} · envio falhou`, dias: i.dias })
-    else if (i.estado === 'pronta') faltam.push({ id: i.id, tom: 'enviar', texto: `${i.titulo} · pronta, enviar`, dias: i.dias })
+    // titulo/prazo separados: o relatório de pendências (relatorioFechamento.js) monta a própria linha
+    const base = { id: i.id, titulo: i.titulo, prazo, cliente: i.cliente, dias: i.dias }
+    if (i.estado === 'vencida') faltam.push({ ...base, tom: 'vencida', texto: [i.titulo, prazo || 'vencida'].join(' · ') })
+    else if (i.estado === 'falhou') faltam.push({ ...base, tom: 'falhou', texto: `${i.titulo} · envio falhou` })
+    else if (i.estado === 'pronta') faltam.push({ ...base, tom: 'enviar', texto: `${i.titulo} · pronta, enviar` })
     else if (i.estado === 'pendente') {
       const tom = i.dias != null && i.dias <= 3 ? 'breve' : i.cliente ? 'cliente' : 'prazo'
-      faltam.push({ id: i.id, tom, texto: [i.titulo, prazo, i.cliente ? 'com o cliente' : ''].filter(Boolean).join(' · '), dias: i.dias })
+      faltam.push({ ...base, tom, texto: [i.titulo, prazo, i.cliente ? 'com o cliente' : ''].filter(Boolean).join(' · ') })
     }
   }
   faltam.sort((a, b) => ORDEM_TOM[a.tom] - ORDEM_TOM[b.tom] || (a.dias ?? Infinity) - (b.dias ?? Infinity) || a.texto.localeCompare(b.texto))
