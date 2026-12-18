@@ -1,7 +1,8 @@
-// Relatório de pendências do Fechamento: escolhe a carteira (uma ou todas),
-// baixa o PDF ou manda no WhatsApp da equipe (um grupo ou um número).
-// Regras e PDF em src/lib/relatorioFechamento.js; envio em
-// netlify/functions/relatorio-fechamento-enviar.js.
+// Relatórios do Fechamento: escolhe o tipo (só as pendências ou o completo,
+// com todas as empresas e as datas de conclusão, entrega e visualização) e a
+// carteira (uma ou todas), baixa o PDF ou manda no WhatsApp da equipe (um
+// grupo ou um número). Regras e PDF em src/lib/relatorioFechamento.js e
+// relatorioFechamentoCompleto.js; envio em netlify/functions/relatorio-fechamento-enviar.js.
 import { useMemo, useState } from 'react'
 import { DownloadIcon, FileTextIcon, SendIcon, UsersIcon } from 'lucide-react'
 import { Modal, useToast } from '../../components/shared'
@@ -10,6 +11,20 @@ import { cabecalhosFunctions } from '../../lib/supabase'
 import {
   SEM_CARTEIRA, montarRelatorioFechamento, gerarRelatorioFechamentoPdf, legendaRelatorioFechamento, nomeArquivoRelatorioFechamento,
 } from '../../lib/relatorioFechamento'
+import {
+  montarRelatorioCompleto, gerarRelatorioCompletoPdf, legendaRelatorioCompleto, nomeArquivoRelatorioCompleto,
+} from '../../lib/relatorioFechamentoCompleto'
+
+const TIPOS = {
+  pendencias: {
+    rotulo: 'Pendências', desc: 'só as empresas com algo em aberto e o que falta em cada uma',
+    montar: montarRelatorioFechamento, pdf: gerarRelatorioFechamentoPdf, legenda: legendaRelatorioFechamento, arquivo: nomeArquivoRelatorioFechamento,
+  },
+  completo: {
+    rotulo: 'Completo', desc: 'todas as empresas, cada obrigação com as datas de conclusão, entrega e visualização',
+    montar: montarRelatorioCompleto, pdf: gerarRelatorioCompletoPdf, legenda: legendaRelatorioCompleto, arquivo: nomeArquivoRelatorioCompleto,
+  },
+}
 
 // Último destino usado para cada carteira, neste navegador: { carteira: { id, nome } }
 const CHAVE_DESTINOS = 'relatorio-fechamento-destinos'
@@ -38,8 +53,10 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
   const [escolhendoGrupo, setEscolhendoGrupo] = useState(false)
   const [ocupado, setOcupado] = useState(null) // 'pdf' | 'wpp'
   const [erro, setErro] = useState(null)
+  const [tipo, setTipo] = useState('pendencias')
+  const T = TIPOS[tipo]
 
-  const rel = useMemo(() => montarRelatorioFechamento(linhas, { competencia, carteira }), [linhas, competencia, carteira])
+  const rel = useMemo(() => T.montar(linhas, { competencia, carteira }), [T, linhas, competencia, carteira])
   const t = rel.totais
 
   const trocarCarteira = (c) => {
@@ -50,8 +67,8 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
 
   const gerar = async () => {
     // emitido agora (não na hora em que o modal abriu)
-    const atual = montarRelatorioFechamento(linhas, { competencia, carteira, emitidoEm: new Date() })
-    return { atual, bytes: await gerarRelatorioFechamentoPdf(atual) }
+    const atual = T.montar(linhas, { competencia, carteira, emitidoEm: new Date() })
+    return { atual, bytes: await T.pdf(atual) }
   }
 
   const baixar = async () => {
@@ -61,7 +78,7 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
       const a = document.createElement('a')
       a.href = url
-      a.download = nomeArquivoRelatorioFechamento(atual)
+      a.download = T.arquivo(atual)
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -83,7 +100,7 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
         headers: await cabecalhosFunctions(),
         body: JSON.stringify({
           destino: alvo.id, pdfBase64: paraBase64(bytes),
-          nomeArquivo: nomeArquivoRelatorioFechamento(atual), legenda: legendaRelatorioFechamento(atual),
+          nomeArquivo: T.arquivo(atual), legenda: T.legenda(atual),
         }),
       })
       const r = await resp.json().catch(() => ({}))
@@ -97,7 +114,11 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
     setOcupado(null)
   }
 
-  const resumo = [
+  const resumo = tipo === 'completo' ? [
+    `${t.concluidas} concluídas`, `${t.entregues} entregues`, `${t.vistas} vistas pelo cliente`,
+    t.pendentes && `${t.pendentes} pendente${t.pendentes > 1 ? 's' : ''}`,
+    t.vencidas && `${t.vencidas} vencida${t.vencidas > 1 ? 's' : ''}`,
+  ].filter(Boolean) : [
     t.vencidas && `${t.vencidas} vencida${t.vencidas > 1 ? 's' : ''}`,
     t.falhas && `${t.falhas} envio${t.falhas > 1 ? 's' : ''} com falha`,
     t.breve && `${t.breve} vence${t.breve > 1 ? 'm' : ''} em até 3 dias`,
@@ -109,11 +130,22 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
   return (
     <Modal onClose={onClose}>
       <p className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <FileTextIcon size={18} /> Relatório de pendências · {competencia}
+        <FileTextIcon size={18} /> Relatório do fechamento · {competencia}
       </p>
-      <p style={{ fontSize: 12, color: 'var(--text2)', margin: '0 0 12px' }}>
-        PDF com o que falta em cada empresa e o status de cada item, para mandar no WhatsApp da equipe.
-      </p>
+
+      <div className="form-field">
+        <label className="form-label">Tipo</label>
+        <div style={{ display: 'flex', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: 2 }} role="group" aria-label="Tipo de relatório">
+          {Object.entries(TIPOS).map(([id, x]) => (
+            <button key={id} type="button" onClick={() => setTipo(id)} aria-pressed={tipo === id}
+              style={{ flex: 1, border: 'none', borderRadius: 6, padding: '6px 10px', cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                background: tipo === id ? 'var(--navy)' : 'transparent', color: tipo === id ? '#fff' : 'var(--text2)' }}>
+              {x.rotulo}
+            </button>
+          ))}
+        </div>
+        <p style={{ fontSize: 11.5, color: 'var(--text2)', margin: '6px 0 0' }}>PDF com {T.desc}, para mandar no WhatsApp da equipe.</p>
+      </div>
 
       <div className="form-field">
         <label className="form-label">Carteira</label>
@@ -123,7 +155,12 @@ export default function RelatorioPendenciasModal({ linhas, competencia, carteira
       </div>
 
       <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', fontSize: 12.5, marginBottom: 12 }}>
-        {t.empresas === 0
+        {tipo === 'completo'
+          ? <>
+            <b style={{ color: 'var(--text1)' }}>{rel.totalEmpresas} empresas · {t.obrigacoes} obrigações</b>
+            {resumo.length > 0 && <div style={{ color: 'var(--text2)', marginTop: 4 }}>{resumo.join(' · ')}</div>}
+          </>
+          : t.empresas === 0
           ? <span style={{ color: 'var(--ok)', fontWeight: 600 }}>Nenhuma pendência: as {rel.totalEmpresas} empresas estão com tudo entregue.</span>
           : <>
             <b style={{ color: 'var(--text1)' }}>{t.empresas} de {rel.totalEmpresas} empresas com pendência</b>

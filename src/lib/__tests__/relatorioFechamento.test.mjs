@@ -55,3 +55,57 @@ test('PDF gera e tira o que a fonte não tem', async () => {
   assert.ok(bytes.length > 2000)
   if (process.env.RELATORIO_PDF) writeFileSync(process.env.RELATORIO_PDF, bytes)
 })
+
+// ── Versão completa: todas as empresas, com datas ──
+import { montarRelatorioCompleto, gerarRelatorioCompletoPdf, legendaRelatorioCompleto, nomeArquivoRelatorioCompleto, linhaObrigacao } from '../relatorioFechamentoCompleto.js'
+
+function linhaCompleta(id, nome, carteira, obs, guias = []) {
+  const l = linha(id, nome, carteira, obs, guias)
+  return { ...l, obs, guias }
+}
+
+test('completo: datas de conclusão, entrega (com canal) e visualização', () => {
+  const o = ob('p1', 'PGDAS', 'concluido', '2026-12-20', { data_conclusao: '2026-12-05', updated_at: '2026-12-06T10:00:00Z' })
+  const vista = linhaObrigacao(o, [{ id: 'g', obrigacao_id: 'p1', entregue_em: '2026-12-07T12:00:00Z', entrega_canal: 'painel', visto_em: '2026-12-08T09:00:00Z' }], HOJE)
+  assert.equal(vista.estado, 'vista')
+  assert.equal(vista.concluidaEm, '2026-12-05')
+  assert.equal(vista.entregueEm, '2026-12-07')
+  assert.equal(vista.canal, 'painel')
+  assert.equal(vista.vistaEm, '2026-12-08')
+  const semData = linhaObrigacao({ ...o, data_conclusao: null }, [], HOJE)
+  assert.equal(semData.concluidaEm, '2026-12-06') // cai na última alteração
+  assert.equal(semData.estado, 'concluida')
+  const pendente = linhaObrigacao(ob('p2', 'FGTS', 'pendente', '2026-12-30'), [], HOJE)
+  assert.equal(pendente.concluidaEm, null)
+})
+
+test('completo: entram todas as empresas, inclusive as já vistas', () => {
+  const linhas = [
+    linhaCompleta('a', 'LOJA A', 'Ana', [ob('a1', 'PGDAS', 'vencido', '2026-12-10')]),
+    linhaCompleta('c', 'LOJA C', 'Bruno', [ob('c1', 'PGDAS', 'concluido', '2026-12-20', { data_conclusao: '2026-12-05' })],
+      [{ id: 'g2', obrigacao_id: 'c1', entregue_em: '2026-12-15', entrega_canal: 'whatsapp', visto_em: '2026-12-16' }]),
+  ]
+  const rel = montarRelatorioCompleto(linhas, { competencia: '11/2026', emitidoEm: HOJE, hoje: HOJE })
+  assert.equal(rel.totalEmpresas, 2)
+  assert.deepEqual(rel.grupos.map((g) => g.carteira), ['Ana', 'Bruno'])
+  const c = rel.grupos[1].empresas[0]
+  assert.equal(c.ultimaEntrega, '2026-12-15')
+  assert.equal(c.obrigacoes[0].canal, 'WhatsApp')
+  assert.equal(rel.totais.vistas, 1)
+  assert.equal(rel.totais.vencidas, 1)
+  assert.match(legendaRelatorioCompleto(rel), /2 empresas · 2 obrigações/)
+  assert.equal(nomeArquivoRelatorioCompleto({ ...rel, carteira: 'Ana' }), 'Fechamento completo 11-2026 - Ana.pdf')
+})
+
+test('completo: PDF com muitas empresas', async () => {
+  const estados = ['concluido', 'pendente', 'vencido', 'concluido', 'nao_aplica']
+  const linhas = Array.from({ length: 30 }, (_, i) => linhaCompleta(`e${i}`, `EMPRESA ${String(i).padStart(2, '0')} LTDA`, i % 3 ? 'Ana' : 'Bruno',
+    estados.map((st, k) => ob(`e${i}o${k}`, ['PGDAS', 'FGTS Digital', 'DCTFWeb', 'Folha de pagamento e encargos', 'EFD-Reinf'][k], st, `2026-12-${String(10 + k * 4).padStart(2, '0')}`,
+      { data_conclusao: st === 'concluido' ? '2026-12-04' : null })),
+    [{ id: `g${i}`, obrigacao_id: `e${i}o0`, entregue_em: '2026-12-06T10:00:00Z', entrega_canal: 'painel', visto_em: i % 2 ? '2026-12-07T10:00:00Z' : null },
+      { id: `h${i}`, obrigacao_id: `e${i}o3`, entregue_em: null }]))
+  const rel = montarRelatorioCompleto(linhas, { competencia: '11/2026', emitidoEm: HOJE, hoje: HOJE })
+  const bytes = await gerarRelatorioCompletoPdf(rel)
+  assert.ok(bytes.length > 2000)
+  if (process.env.RELATORIO_COMPLETO_PDF) writeFileSync(process.env.RELATORIO_COMPLETO_PDF, bytes)
+})

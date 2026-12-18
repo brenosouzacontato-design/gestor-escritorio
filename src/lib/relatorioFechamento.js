@@ -24,11 +24,11 @@ export const STATUS_ITEM = {
   cliente: { rotulo: 'COM O CLIENTE', cor: [0.45, 0.25, 0.65] },
   prazo: { rotulo: 'NO PRAZO', cor: [0.35, 0.38, 0.43] },
 }
-const COR_ETAPA = {
+export const COR_ETAPA = {
   a_fazer: [0.73, 0.11, 0.11], producao: [0.71, 0.33, 0.04], pronto: [0.11, 0.38, 0.75],
   entregue: [0.08, 0.5, 0.24], visto: [0.08, 0.5, 0.24], sem: [0.42, 0.45, 0.5],
 }
-const rotuloEtapa = (id) => ETAPAS_FECHAMENTO.find((e) => e.id === id)?.rotulo || 'Sem obrigação'
+export const rotuloEtapa = (id) => ETAPAS_FECHAMENTO.find((e) => e.id === id)?.rotulo || 'Sem obrigação'
 
 // Empresa entra no relatório quando ainda tem algo a fazer ou a enviar, está
 // aguardando o cliente ou foi marcada como entregue com algo em aberto.
@@ -87,8 +87,8 @@ export function montarRelatorioFechamento(linhas, { competencia, carteira = 'tod
   }
 }
 
-const fmtEmitido = (d) => `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
-const rotuloCarteira = (c) => (c === 'todas' ? 'Todas as carteiras' : `Carteira ${c}`)
+export const fmtEmitido = (d) => `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+export const rotuloCarteira = (c) => (c === 'todas' ? 'Todas as carteiras' : `Carteira ${c}`)
 
 // Texto que acompanha o PDF no WhatsApp
 export function legendaRelatorioFechamento(rel) {
@@ -137,7 +137,7 @@ export function textoPdf(t) {
     .replace(/[^\u0020-\u007E\u00A0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g, '')
 }
 
-function quebrar(texto, fonte, tam, largura) {
+export function quebrar(texto, fonte, tam, largura) {
   const linhas = []
   let atual = ''
   for (const palavra of textoPdf(texto).split(' ')) {
