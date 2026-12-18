@@ -158,6 +158,7 @@ const PARTES_TRIAL = {
   CONSDECLARACAO13: { contratante: '00000000000000', contribuinte: '00000000000000' },
   CONSULTIMADECREC14: { contratante: '00000000000000', contribuinte: '00000000000000' },
   CONSDECREC15: { contratante: '00000000000000', contribuinte: '00000000000000' },
+  SITFIS: { contratante: '00000000000000', contribuinte: '99999999999' },
   padrao: { contratante: '00000000000000', contribuinte: '00000000000000' },
 }
 

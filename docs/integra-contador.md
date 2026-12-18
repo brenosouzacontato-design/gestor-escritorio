@@ -63,6 +63,19 @@ Não cobre (fazer no portal): isenção/redução, exigibilidade suspensa, valor
 lançamento de ofício e empresa não optante. Código em `lib/serpro/pgdas.js` (regras) e
 `lib/serpro/pgdasDeclaracao.js` (fluxo).
 
+## Débitos da empresa (aba da empresa → Débitos (Integra))
+
+| Passo | Serviço SERPRO | O que faz |
+|-------|----------------|-----------|
+| Buscar débitos | `SITFIS / SOLICITARPROTOCOLO91` (Apoiar, v2.0) e `SITFIS / RELATORIOSITFIS92` (Emitir, v2.0) | Relatório de Situação Fiscal em PDF; se a Receita pedir para esperar (`tempoEspera`), a tela espera e tenta de novo |
+| Ler | IA (`lib/extrairSituacaoFiscal.js`) | débitos, dívida ativa e parcelamentos → `situacao_fiscal_rfb` da competência atual (o painel do cliente também é atualizado) |
+| Recalcular | Sicalc (DARF) ou PGDAS-D (DAS) | cada débito com a data de pagamento e o valor escolhidos na linha; entra em `recalculos_guia` |
+| Enviar | WhatsApp | só os itens marcados: uma mensagem organizada por grupo (editável na tela) + os PDFs das guias e, se marcado, o relatório |
+
+A procuração da empresa precisa incluir o serviço de situação fiscal. Dívida ativa (PGFN) e DAS do MEI
+aparecem na lista e podem ir na mensagem, mas não são recalculados aqui. Código em `lib/serpro/debitos.js`
+(servidor), `src/lib/debitosEmpresa.js` (regras e mensagem) e `src/pages/empresa/DebitosEmpresa.jsx` (tela).
+
 ## Pelo WhatsApp (grupo ANALISTA JR)
 
 No assistente do grupo ANALISTA JR (mande *oi*), as opções **7 · Recalcular DAS do Simples** e

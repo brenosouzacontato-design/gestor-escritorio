@@ -9,7 +9,7 @@ import { BotaoExcluirEmpresa } from '../../components/ExcluirEmpresa'
 import {
   ListChecksIcon, MonitorIcon, SettingsIcon, SendIcon, FileSignatureIcon, LayersIcon, BanknoteIcon, CalculatorIcon,
   ClipboardCheckIcon, CheckSquareIcon, PaperclipIcon, PlusIcon, ChevronLeftIcon, ChevronRightIcon,
-  CheckCircle2Icon, AlertCircleIcon, StickyNoteIcon, XIcon, CalendarClockIcon, ZapIcon,
+  CheckCircle2Icon, AlertCircleIcon, StickyNoteIcon, XIcon, CalendarClockIcon, ZapIcon, LandmarkIcon,
 } from 'lucide-react'
 import { useStore } from '../../store'
 import { supabase } from '../../lib/supabase'
@@ -29,6 +29,7 @@ import GuiasEmailOneflow from '../fechamento/GuiasEmailOneflow'
 import PainelUploadsEmpresa from './PainelUploadsEmpresa'
 import RelatorioDoDia from './RelatorioDoDia'
 import TarefasClaudeEmpresa from './TarefasClaudeEmpresa'
+import DebitosEmpresa from './DebitosEmpresa'
 import { listarGuias, situacaoGuia } from '../entregas/entregasApi'
 import { listarNfsePendentes } from '../painel/nfsePainelApi'
 import { NovaObrigacaoModal, ModalObrigacoesLote } from '../andamento/modaisObrigacao'
@@ -45,6 +46,7 @@ const MODULOS = [
   { id: 'entregas', rotulo: 'Entregas', Icon: SendIcon },
   { id: 'nfse', rotulo: 'NFS-e', Icon: FileSignatureIcon },
   { id: 'parcelamentos', rotulo: 'Parcelamentos', Icon: LayersIcon },
+  { id: 'debitos', rotulo: 'Débitos (Integra)', Icon: LandmarkIcon },
   { id: 'honorarios', rotulo: 'Honorários', Icon: BanknoteIcon },
   { id: 'financeiro', rotulo: 'Financeiro', Icon: CalculatorIcon },
 ]
@@ -170,6 +172,7 @@ export default function EmpresaAbaPage({ clienteId, onAddTarefa, onFecharAba }) 
       case 'entregas': return <CentralEntregasPage clienteFixo={clienteId} />
       case 'nfse': return <NfseEmissaoPage clienteFixo={clienteId} />
       case 'parcelamentos': return <ParcelamentosPage clienteFixo={clienteId} />
+      case 'debitos': return <DebitosEmpresa cliente={cliente} />
       case 'honorarios': return <HonorariosPage clienteFixo={clienteId} />
       case 'financeiro': return <ContabilPage clienteFixo={clienteId} />
       default: return null
