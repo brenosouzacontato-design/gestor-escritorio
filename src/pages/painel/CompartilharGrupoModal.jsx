@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Building2Icon, CopyIcon, Share2Icon, SearchIcon, XIcon } from 'lucide-react'
+import { Building2Icon, CheckCircle2Icon, CopyIcon, Share2Icon, SearchIcon, XIcon } from 'lucide-react'
 import { Modal, useToast } from '../../components/shared'
 import { chavePainel } from '../../lib/linksPublicos'
+import { marcarPainelGrupoEntregue } from './painelApi'
 
 // Grupos já montados ficam lembrados neste navegador (por empresa) — ao
 // abrir o modal a partir de qualquer empresa do grupo, ele já vem marcado.
@@ -61,10 +62,26 @@ export default function CompartilharGrupoModal({ clientes, clienteInicialId, com
       window.prompt('Copie o link do grupo:', link)
     }
   }
+  // O link vai pelo WhatsApp do escritório (wa.me): o que está no painel de
+  // cada empresa passa a constar como entregue pelo painel no Fechamento e na
+  // Central de Entregas (painel-grupo-entregue.js)
+  const [marcando, setMarcando] = useState(false)
+  const marcarEntregue = async () => {
+    setMarcando(true)
+    try {
+      const n = await marcarPainelGrupoEntregue(selecionados)
+      show(n ? `Entrega registrada no Fechamento: ${n} documento${n === 1 ? '' : 's'} das ${selecionados.length} empresas` : 'Nada novo a entregar no painel dessas empresas')
+    } catch (e) {
+      show(`Não foi possível registrar a entrega: ${e.message}`)
+    } finally {
+      setMarcando(false)
+    }
+  }
   const whatsapp = () => {
     lembrarGrupo(selecionados)
     const mensagem = `Olá! Segue o painel das suas empresas — competência ${competencia}. No topo dá pra escolher qual empresa ver:\n${nomes.map((n) => `• ${n}`).join('\n')}\n\n${link}`
     window.open(`https://wa.me/?text=${encodeURIComponent(mensagem)}`, '_blank')
+    marcarEntregue()
   }
 
   return (
@@ -126,7 +143,11 @@ export default function CompartilharGrupoModal({ clientes, clienteInicialId, com
           <Share2Icon size={14} /> Enviar no WhatsApp
         </button>
       </div>
-      <button className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }} onClick={onClose}>Fechar</button>
+      <button className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }} onClick={() => { lembrarGrupo(selecionados); marcarEntregue() }}
+        disabled={!pronto || marcando} title="Mandou o link de outro jeito (copiado)? Registra a entrega no Fechamento e na Central de Entregas">
+        <CheckCircle2Icon size={14} /> {marcando ? 'Registrando...' : 'Já enviei — marcar como entregue'}
+      </button>
+      <button className="btn btn-ghost" style={{ width: '100%', marginTop: 4 }} onClick={onClose}>Fechar</button>
     </Modal>
   )
 }

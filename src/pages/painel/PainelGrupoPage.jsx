@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase';
 import PainelClientePage from './PainelClientePage';
 import PainelCompartilhadoPage from './PainelCompartilhadoPage';
 import ConsolidadoGrupo from './ConsolidadoGrupo.jsx';
-import { registrarVisualizacaoPainel, avisarEventoPainel } from './painelApi';
+import { registrarVisualizacaoPainel, avisarEventoPainel, registrarVisualizacaoGrupo } from './painelApi';
 import { sessaoDoToken } from './AcessoPainel';
 import { useTelaNoHistorico } from '../../lib/historico';
 
@@ -54,6 +54,16 @@ export default function PainelGrupoPage({ clienteIds, competencia, versao, empre
   useEffect(() => {
     if (empresas?.length && selecionada !== CONSOLIDADO && !empresas.some((e) => e.id === selecionada)) setSelecionada(CONSOLIDADO);
   }, [empresas]);
+
+  // Consolidado aberto: o cliente está vendo todas as empresas, então conta
+  // como visita a cada uma (Fechamento e Central de Entregas marcam as guias
+  // entregues como vistas) — uma vez por carregamento da página
+  const [grupoRegistrado, setGrupoRegistrado] = useState(false);
+  useEffect(() => {
+    if (admin || grupoRegistrado || selecionada !== CONSOLIDADO || !empresas?.length) return;
+    setGrupoRegistrado(true);
+    registrarVisualizacaoGrupo(empresas.map((e) => e.id), competencia).catch(() => {});
+  }, [selecionada, empresas, admin, grupoRegistrado]);
 
   useEffect(() => {
     // a visita é registrada por empresa, quando o cliente abre o painel dela

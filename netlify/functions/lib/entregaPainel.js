@@ -60,4 +60,20 @@ async function entregarPainel(supabase, { clienteId, simular = false, forcar = f
   }
 }
 
-module.exports = { entregarPainel }
+// Painel enviado por fora do aviso automático (link do painel de grupo
+// mandado pelo WhatsApp do escritório — CompartilharGrupoModal.jsx): tudo o
+// que está no painel da empresa e ainda não constava como entregue (guias,
+// holerites, declarações, documentos avulsos — avisoPainel.js → outrosNoPainel)
+// fica entregue pelo painel agora. Devolve quantos documentos marcou.
+async function marcarPainelEntregue(supabase, clienteId, { destino = null } = {}) {
+  const docs = await outrosNoPainel(supabase, clienteId)
+  if (!docs.length) return 0
+  const agora = new Date().toISOString()
+  const { error } = await supabase.from('documentos')
+    .update({ aviso_painel_em: agora, entregue_em: agora, entrega_canal: 'painel', entrega_destino: destino, entrega_erro: null })
+    .in('id', docs.map((d) => d.id)).is('entregue_em', null)
+  if (error) throw error
+  return docs.length
+}
+
+module.exports = { entregarPainel, marcarPainelEntregue }

@@ -6,8 +6,8 @@
 // supabase. No link público o cliente Supabase manda o token do painel
 // (x-painel-token) e o RLS só libera as linhas daquele cliente — ver
 // AcessoPainel.jsx e docs/seguranca-rls.md.
-import { supabase, cabecalhosFunctions, navegadorDoEscritorio } from '../../lib/supabase';
-import { resolverPainel } from './AcessoPainel';
+import { supabase, cabecalhosFunctions, navegadorDoEscritorio, clienteComToken } from '../../lib/supabase';
+import { resolverPainel, sessaoDoToken } from './AcessoPainel';
 import { idAparelho } from './aparelho';
 import { calcularDREPorConta } from '../contabil/contabilApi';
 import { anexosPorObrigacao } from './painelRegras';
@@ -798,6 +798,37 @@ export async function registrarVisualizacaoPainel(valorDoLink, competencia, vers
   // coluna nova (supabase-schema-painel-eventos-aparelho.sql) ainda não existe: grava sem ela
   if (error && ['42703', 'PGRST204'].includes(error.code)) ({ error } = await supabase.from('painel_visualizacoes').insert(linha));
   if (error) throw error;
+}
+
+// Link do painel de grupo mandado pelo WhatsApp do escritório: o que está no
+// painel de cada empresa fica entregue pelo painel (Fechamento e Central de
+// Entregas) — netlify/functions/painel-grupo-entregue.js. Devolve quantos
+// documentos foram marcados no total.
+export async function marcarPainelGrupoEntregue(clienteIds) {
+  const resp = await fetch('/.netlify/functions/painel-grupo-entregue', {
+    method: 'POST', headers: await cabecalhosFunctions(), body: JSON.stringify({ clienteIds }),
+  });
+  const r = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(r.error || `Falha ao marcar a entrega (${resp.status}).`);
+  return (r.empresas || []).reduce((t, e) => t + (e.marcados || 0), 0);
+}
+
+// Cliente abriu o Consolidado do painel de grupo: conta como visita a cada
+// empresa do grupo (ele está vendo os números e as guias de todas). Usa o
+// token de cada empresa sem trocar o da página (o consolidado lê cada uma
+// com o próprio token). painel-evento.js marca visto_em nas guias entregues.
+export async function registrarVisualizacaoGrupo(tokens, competencia) {
+  if (await navegadorDoEscritorio()) return;
+  for (const token of tokens) {
+    avisarEventoPainel(token, 'visualizacao', { competencia, token });
+    try {
+      const { id: clienteId } = await sessaoDoToken(token);
+      const linha = { cliente_id: clienteId, competencia: competencia || null, versao: 'grupo', user_agent: navigator.userAgent.slice(0, 300) };
+      const db = clienteComToken(token);
+      let { error } = await db.from('painel_visualizacoes').insert({ ...linha, aparelho_id: idAparelho() });
+      if (error && ['42703', 'PGRST204'].includes(error.code)) ({ error } = await db.from('painel_visualizacoes').insert(linha));
+    } catch { /* visita não registrada: segue */ }
+  }
 }
 
 // ---------- Recados por linha (escritório → cliente) ----------
