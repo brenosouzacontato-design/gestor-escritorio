@@ -116,14 +116,19 @@ export function nomeArquivoRelatorioFechamento(rel) {
 }
 
 // ---------- PDF ----------
+// Tabela em A4 paisagem: uma linha por empresa (Empresa · Etapa · Progresso ·
+// O que falta), agrupada por carteira, com faixa de resumo no topo e legenda
+// das cores no rodapé.
 
-const A4 = [595.28, 841.89]
-const M = 36
+const PAISAGEM = [841.89, 595.28]
+const M = 28
 const C = {
-  texto: rgb(0.12, 0.14, 0.18), suave: rgb(0.42, 0.45, 0.5), borda: rgb(0.85, 0.87, 0.9),
-  faixa: rgb(0.1, 0.16, 0.29), fundo: rgb(0.96, 0.97, 0.98), branco: rgb(1, 1, 1),
+  texto: rgb(0.12, 0.14, 0.18), suave: rgb(0.45, 0.48, 0.53), borda: rgb(0.86, 0.88, 0.91),
+  tinta: rgb(0.1, 0.16, 0.29), zebra: rgb(0.97, 0.975, 0.985), cabec: rgb(0.92, 0.94, 0.97),
+  trilho: rgb(0.88, 0.9, 0.93), branco: rgb(1, 1, 1), ok: rgb(0.08, 0.5, 0.24),
 }
 const cor = (arr) => rgb(...arr)
+const clara = (arr, f = 0.86) => rgb(...arr.map((v) => v + (1 - v) * f))
 
 // Helvetica padrão só tem WinAnsi: troca o que não cabe (emoji, símbolos)
 export function textoPdf(t) {
@@ -145,127 +150,192 @@ function quebrar(texto, fonte, tam, largura) {
   return linhas.length ? linhas : ['']
 }
 
+// Rótulo curto do status, para a coluna "O que falta"
+const CURTO = { vencida: 'Vencida', falhou: 'Falhou', breve: 'Vence já', enviar: 'Enviar', cliente: 'Cliente', prazo: 'No prazo' }
+
 export async function gerarRelatorioFechamentoPdf(rel) {
   const pdf = await PDFDocument.create()
   pdf.setTitle(`Pendências do fechamento ${rel.competencia} — ${rotuloCarteira(rel.carteira)}`)
   pdf.setCreator('Gestor Escritório')
   const reg = await pdf.embedFont(StandardFonts.Helvetica)
   const neg = await pdf.embedFont(StandardFonts.HelveticaBold)
-  const [W, H] = A4
+  const [W, H] = PAISAGEM
   const larg = W - 2 * M
+  const RODAPE = 34
   let pagina
   let y
 
-  const texto = (t, x, yy, { fonte = reg, tam = 9, c = C.texto } = {}) =>
+  const texto = (t, x, yy, { fonte = reg, tam = 8.5, c = C.texto } = {}) =>
     pagina.drawText(textoPdf(t), { x, y: yy, size: tam, font: fonte, color: c })
   const largura = (t, fonte, tam) => fonte.widthOfTextAtSize(textoPdf(t), tam)
-  const chip = (t, x, yy, corFundo, { tam = 6.8 } = {}) => {
-    const w = largura(t, neg, tam) + 8
-    pagina.drawRectangle({ x, y: yy - 3, width: w, height: tam + 5, color: corFundo })
-    texto(t, x + 4, yy, { fonte: neg, tam, c: C.branco })
-    return w
-  }
+  const ret = (x, yy, w, h, c) => pagina.drawRectangle({ x, y: yy, width: w, height: h, color: c })
 
-  const novaPagina = () => {
-    pagina = pdf.addPage(A4)
-    y = H - M
-  }
-  const garantir = (altura) => { if (y - altura < M + 18) novaPagina() }
-
-  // ── Cabeçalho ──
-  novaPagina()
-  pagina.drawRectangle({ x: 0, y: H - 78, width: W, height: 78, color: C.faixa })
-  texto('RELATÓRIO DE PENDÊNCIAS DO FECHAMENTO', M, H - 30, { fonte: neg, tam: 8, c: rgb(0.7, 0.76, 0.86) })
-  texto(`Competência ${rel.competencia} · ${rotuloCarteira(rel.carteira)}`, M, H - 50, { fonte: neg, tam: 16, c: C.branco })
-  texto(`Emitido em ${fmtEmitido(rel.emitidoEm)}`, M, H - 66, { tam: 8.5, c: rgb(0.8, 0.84, 0.9) })
-  y = H - 100
-
-  // ── Resumo ──
-  const t = rel.totais
-  const cards = [
-    ['Empresas com pendência', `${t.empresas} de ${rel.totalEmpresas}`, C.texto],
-    ['Vencidas', String(t.vencidas), t.vencidas ? cor(STATUS_ITEM.vencida.cor) : C.texto],
-    ['Envio falhou', String(t.falhas), t.falhas ? cor(STATUS_ITEM.falhou.cor) : C.texto],
-    ['Vencem em até 3 dias', String(t.breve), t.breve ? cor(STATUS_ITEM.breve.cor) : C.texto],
-    ['Prontas, falta enviar', String(t.enviar), t.enviar ? cor(STATUS_ITEM.enviar.cor) : C.texto],
-    ['Com o cliente', String(t.cliente), C.texto],
+  // colunas da tabela
+  const COL = [
+    { id: 'empresa', titulo: 'Empresa', w: 205 },
+    { id: 'etapa', titulo: 'Etapa', w: 78 },
+    { id: 'progresso', titulo: 'Progresso', w: 104 },
+    { id: 'falta', titulo: 'O que falta', w: larg - 205 - 78 - 104 },
   ]
-  const wCard = (larg - 5 * 6) / 6
-  cards.forEach(([rot, val, c], i) => {
-    const x = M + i * (wCard + 6)
-    pagina.drawRectangle({ x, y: y - 40, width: wCard, height: 44, color: C.fundo, borderColor: C.borda, borderWidth: 0.6 })
-    quebrar(rot.toUpperCase(), neg, 6, wCard - 10).slice(0, 2).forEach((ln, j) => texto(ln, x + 5, y - 6 - j * 7, { fonte: neg, tam: 6, c: C.suave }))
-    texto(val, x + 5, y - 34, { fonte: neg, tam: 13, c })
+  const xCol = []
+  COL.reduce((x, c) => { xCol.push(x); return x + c.w }, M)
+  const PAD = 6
+  const LH = 10.5 // altura de linha de texto
+  const larguraItem = COL[3].w - 2 * PAD - 52
+
+  const cabecalhoTabela = () => {
+    ret(M, y - 16, larg, 16, C.cabec)
+    COL.forEach((c, i) => texto(c.titulo.toUpperCase(), xCol[i] + PAD, y - 11, { fonte: neg, tam: 6.8, c: C.suave }))
+    y -= 16
+  }
+  let carteiraAtual = null
+  const novaPagina = (continua = false) => {
+    pagina = pdf.addPage(PAISAGEM)
+    y = H - M
+    // faixa fina de título em toda página
+    texto('PENDÊNCIAS DO FECHAMENTO', M, y - 8, { fonte: neg, tam: 7.5, c: C.suave })
+    const dir = `Competência ${rel.competencia} · ${rotuloCarteira(rel.carteira)}`
+    texto(dir, M + larg - largura(dir, neg, 7.5), y - 8, { fonte: neg, tam: 7.5, c: C.suave })
+    y -= 16
+    if (continua) {
+      if (carteiraAtual && rel.carteira === 'todas') {
+        texto(`Carteira ${carteiraAtual} (continuação)`, M, y - 8, { fonte: neg, tam: 9, c: C.tinta })
+        y -= 16
+      }
+      cabecalhoTabela()
+    }
+  }
+  const cabe = (altura) => y - altura >= M + RODAPE
+
+  // ── Primeira página: título e resumo ──
+  novaPagina()
+  texto(`Competência ${rel.competencia}`, M, y - 20, { fonte: neg, tam: 20, c: C.tinta })
+  const sub = `${rotuloCarteira(rel.carteira)} · emitido em ${fmtEmitido(rel.emitidoEm)}`
+  texto(sub, M, y - 34, { tam: 9, c: C.suave })
+  y -= 48
+
+  const t = rel.totais
+  // número grande + rótulo, lado a lado
+  const kpis = [
+    ['empresas com pendência', `${t.empresas}/${rel.totalEmpresas}`, C.tinta],
+    ['vencidas', t.vencidas, t.vencidas ? cor(STATUS_ITEM.vencida.cor) : C.suave],
+    ['envios com falha', t.falhas, t.falhas ? cor(STATUS_ITEM.falhou.cor) : C.suave],
+    ['vencem em até 3 dias', t.breve, t.breve ? cor(STATUS_ITEM.breve.cor) : C.suave],
+    ['prontas, falta enviar', t.enviar, t.enviar ? cor(STATUS_ITEM.enviar.cor) : C.suave],
+    ['com o cliente', t.cliente, t.cliente ? cor(STATUS_ITEM.cliente.cor) : C.suave],
+    ['no prazo', t.prazo, C.suave],
+  ]
+  const wK = larg / kpis.length
+  pagina.drawLine({ start: { x: M, y: y + 4 }, end: { x: M + larg, y: y + 4 }, thickness: 0.6, color: C.borda })
+  kpis.forEach(([rot, val, c], i) => {
+    const x = M + i * wK
+    texto(String(val), x, y - 20, { fonte: neg, tam: 20, c })
+    texto(rot, x, y - 32, { tam: 7.5, c: C.suave })
   })
-  y -= 56
-  const etapas = rel.porEtapa.map((e) => `${e.rotulo}: ${e.qtd}`).join('   ·   ')
-  texto(`Etapas: ${etapas}${t.aguardando ? `   ·   Aguardando cliente: ${t.aguardando}` : ''}`, M, y, { tam: 8, c: C.suave })
-  y -= 18
+  y -= 44
+
+  // barra das etapas (empresas por etapa)
+  const totalEt = rel.porEtapa.reduce((s, e) => s + e.qtd, 0)
+  if (totalEt > 0) {
+    let x = M
+    rel.porEtapa.forEach((e) => {
+      if (!e.qtd) return
+      const w = (e.qtd / totalEt) * larg
+      ret(x, y - 10, w, 10, cor(COR_ETAPA[e.id]))
+      if (w > 60) texto(`${e.rotulo} ${e.qtd}`, x + 4, y - 7.5, { fonte: neg, tam: 6.5, c: C.branco })
+      x += w
+    })
+    y -= 16
+    const leg = rel.porEtapa.map((e) => `${e.rotulo}: ${e.qtd}`).join('    ')
+    texto(`Empresas por etapa — ${leg}${t.aguardando ? `    ·    aguardando cliente: ${t.aguardando}` : ''}`, M, y - 6, { tam: 7.5, c: C.suave })
+    y -= 20
+  }
 
   if (t.empresas === 0) {
-    texto('Nenhuma pendência: todas as empresas estão com tudo entregue.', M, y, { fonte: neg, tam: 11, c: cor(COR_ETAPA.entregue) })
+    texto('Nenhuma pendência: todas as empresas estão com tudo entregue.', M, y - 14, { fonte: neg, tam: 12, c: C.ok })
   }
 
-  // ── Empresas ──
-  const colStatus = 118
+  // ── Tabela ──
   for (const grupo of rel.grupos) {
+    carteiraAtual = grupo.carteira
+    if (!cabe(16 + 16 + 30)) novaPagina()
     if (rel.carteira === 'todas') {
-      garantir(60)
-      pagina.drawRectangle({ x: M, y: y - 5, width: larg, height: 18, color: C.faixa })
-      texto(`CARTEIRA ${grupo.carteira.toUpperCase()}`, M + 6, y, { fonte: neg, tam: 9, c: C.branco })
-      const n = `${grupo.empresas.length} empresa${grupo.empresas.length > 1 ? 's' : ''}`
-      texto(n, M + larg - 6 - largura(n, reg, 8), y, { tam: 8, c: rgb(0.8, 0.84, 0.9) })
+      ret(M, y - 18, 3, 14, C.tinta)
+      texto(`Carteira ${grupo.carteira}`, M + 8, y - 14, { fonte: neg, tam: 11, c: C.tinta })
+      const n = `${grupo.empresas.length} empresa${grupo.empresas.length > 1 ? 's' : ''} com pendência`
+      texto(n, M + larg - largura(n, reg, 8), y - 14, { tam: 8, c: C.suave })
       y -= 24
     }
-    for (const e of grupo.empresas) {
-      const linhasItens = e.itens.map((i) => quebrar([i.titulo, i.prazo].filter(Boolean).join(' · '), reg, 8.5, larg - colStatus - 12))
-      const alturaItens = linhasItens.reduce((s, l) => s + l.length * 10.5 + 3, 0)
-      garantir(34 + Math.min(alturaItens, 120))
-      // nome + etapa
-      const corEtapa = cor(COR_ETAPA[e.etapa || 'sem'])
-      pagina.drawRectangle({ x: M, y: y - 4, width: 3, height: 14, color: corEtapa })
-      const nome = quebrar(e.nome, neg, 10.5, larg - 150)[0]
-      texto(nome, M + 8, y, { fonte: neg, tam: 10.5 })
-      let xChip = M + larg
-      const etapaTxt = e.etapaRotulo.toUpperCase()
-      xChip -= largura(etapaTxt, neg, 6.8) + 8
-      chip(etapaTxt, xChip, y, corEtapa)
-      if (e.aguardando) {
-        const tx = 'AGUARDANDO CLIENTE'
-        xChip -= largura(tx, neg, 6.8) + 8 + 4
-        chip(tx, xChip, y, cor(STATUS_ITEM.cliente.cor))
+    cabecalhoTabela()
+
+    grupo.empresas.forEach((e, idx) => {
+      const nomeLinhas = quebrar(e.nome, neg, 8.5, COL[0].w - 2 * PAD).slice(0, 2)
+      const itens = e.itens.length ? e.itens : [{ status: e.aguardando ? 'cliente' : 'enviar', titulo: e.aguardando ? 'Aguardando o cliente' : 'Concluir a entrega', prazo: '' }]
+      const itensLinhas = itens.map((i) => quebrar([i.titulo, i.prazo].filter(Boolean).join(' — '), reg, 8, larguraItem))
+      const altItens = itensLinhas.reduce((s, l) => s + l.length * LH, 0)
+      const altNome = nomeLinhas.length * LH + (e.cnpj ? 9 : 0)
+      const alt = Math.max(altItens, altNome, 22) + 2 * PAD
+
+      if (!cabe(alt)) novaPagina(true)
+      if (idx % 2 === 1) ret(M, y - alt, larg, alt, C.zebra)
+      const topo = y - PAD - 7
+
+      // Empresa
+      nomeLinhas.forEach((ln, j) => texto(ln, xCol[0] + PAD, topo - j * LH, { fonte: neg, tam: 8.5 }))
+      if (e.cnpj) texto(e.cnpj, xCol[0] + PAD, topo - nomeLinhas.length * LH, { tam: 7, c: C.suave })
+
+      // Etapa (pílula clara com texto na cor da etapa)
+      const corEt = COR_ETAPA[e.etapa || 'sem']
+      const rotEt = e.etapaRotulo
+      const wEt = largura(rotEt, neg, 7.2) + 10
+      ret(xCol[1] + PAD, topo - 3.5, wEt, 12, clara(corEt))
+      texto(rotEt, xCol[1] + PAD + 5, topo, { fonte: neg, tam: 7.2, c: cor(corEt) })
+      if (e.aguardando) texto('aguardando cliente', xCol[1] + PAD, topo - 13, { tam: 6.8, c: cor(STATUS_ITEM.cliente.cor) })
+      else if (e.manual) texto('marcada entregue', xCol[1] + PAD, topo - 13, { tam: 6.8, c: C.suave })
+
+      // Progresso: barra (prontas / enviadas / vistas) + números
+      const wBar = COL[2].w - 2 * PAD
+      const xb = xCol[2] + PAD
+      ret(xb, topo - 1, wBar, 6, C.trilho)
+      if (e.total) {
+        const seg = (n, c, x0) => { const w = (n / e.total) * wBar; if (w > 0) ret(x0, topo - 1, w, 6, c); return x0 + w }
+        let xx = seg(e.vistas, C.ok, xb)
+        xx = seg(e.entregues - e.vistas, rgb(0.45, 0.72, 0.52), xx)
+        seg(e.prontas - e.entregues, cor(STATUS_ITEM.enviar.cor), xx)
+        texto(`${e.prontas}/${e.total} prontas · ${e.entregues} env. · ${e.vistas} vistas`, xb, topo - 12, { tam: 6.8, c: C.suave })
+      } else {
+        texto('sem obrigações', xb, topo - 12, { tam: 6.8, c: C.suave })
       }
-      y -= 12
-      const detalhes = [
-        e.cnpj,
-        e.total ? `${e.prontas}/${e.total} prontas · ${e.entregues} enviadas · ${e.vistas} vistas` : 'sem obrigações na competência',
-        e.manual ? 'marcada como entregue com item em aberto' : null,
-      ].filter(Boolean).join('  ·  ')
-      texto(detalhes, M + 8, y, { tam: 7.5, c: C.suave })
-      y -= 13
-      if (e.itens.length === 0) {
-        texto(e.aguardando ? 'Aguardando o cliente.' : 'Nada pendente nas obrigações; falta concluir a entrega.', M + 12, y, { tam: 8.5, c: C.suave })
-        y -= 12
-      }
-      e.itens.forEach((i, k) => {
-        const linhas = linhasItens[k]
-        garantir(linhas.length * 10.5 + 4)
+
+      // O que falta: status curto colorido + texto
+      let yi = topo
+      itens.forEach((i, k) => {
         const st = STATUS_ITEM[i.status] || STATUS_ITEM.prazo
-        chip(st.rotulo, M + 12, y, cor(st.cor), { tam: 6.2 })
-        linhas.forEach((ln, j) => texto(ln, M + 12 + colStatus, y - j * 10.5, { tam: 8.5 }))
-        y -= linhas.length * 10.5 + 3
+        pagina.drawCircle({ x: xCol[3] + PAD + 3, y: yi + 2.6, size: 2.6, color: cor(st.cor) })
+        texto(CURTO[i.status] || st.rotulo, xCol[3] + PAD + 9, yi, { fonte: neg, tam: 7.2, c: cor(st.cor) })
+        itensLinhas[k].forEach((ln, j) => texto(ln, xCol[3] + PAD + 52, yi - j * LH, { tam: 8 }))
+        yi -= itensLinhas[k].length * LH
       })
-      y -= 4
-      pagina.drawLine({ start: { x: M, y: y + 2 }, end: { x: M + larg, y: y + 2 }, thickness: 0.5, color: C.borda })
-      y -= 10
-    }
+
+      y -= alt
+      pagina.drawLine({ start: { x: M, y }, end: { x: M + larg, y }, thickness: 0.4, color: C.borda })
+    })
+    y -= 14
   }
 
-  // ── Rodapé com páginas ──
+  // ── Rodapé: legenda + páginas ──
   const paginas = pdf.getPages()
   paginas.forEach((p, i) => {
-    const rod = `Pendências do fechamento ${rel.competencia} · ${rotuloCarteira(rel.carteira)} · página ${i + 1} de ${paginas.length}`
-    p.drawText(textoPdf(rod), { x: M, y: 18, size: 7, font: reg, color: C.suave })
+    let x = M
+    for (const [tom, st] of Object.entries(STATUS_ITEM)) {
+      p.drawCircle({ x: x + 3, y: 21.6, size: 2.6, color: cor(st.cor) })
+      const extenso = st.rotulo.toLowerCase()
+      const rot = CURTO[tom].toLowerCase() === extenso ? CURTO[tom] : `${CURTO[tom]} = ${extenso}`
+      p.drawText(textoPdf(rot), { x: x + 9, y: 19, size: 6.8, font: reg, color: C.suave })
+      x += reg.widthOfTextAtSize(textoPdf(rot), 6.8) + 22
+    }
+    const pg = `página ${i + 1} de ${paginas.length}`
+    p.drawText(pg, { x: M + larg - reg.widthOfTextAtSize(pg, 7), y: 19, size: 7, font: reg, color: C.suave })
   })
   return pdf.save()
 }
