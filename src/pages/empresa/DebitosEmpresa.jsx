@@ -5,7 +5,7 @@
 // cliente, pelo WhatsApp, só o que for marcado: uma mensagem organizada + os PDFs das guias.
 // Servidor: netlify/functions/lib/serpro/debitos.js. Regras: src/lib/debitosEmpresa.js.
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCwIcon, CalculatorIcon, FileDownIcon, SendIcon, SearchIcon, AlertCircleIcon, LandmarkIcon } from 'lucide-react'
+import { RefreshCwIcon, CalculatorIcon, BadgeCheckIcon, FileDownIcon, SendIcon, SearchIcon, AlertCircleIcon, LandmarkIcon } from 'lucide-react'
 import { chamarIntegra } from '../integra/integraApi'
 import { useToast } from '../../components/shared'
 import { GRUPOS, itensDaSituacao, valorBase, guiaDoItem, mensagemDebitos, codigoReceita, brl, dataBR } from '../../lib/debitosEmpresa'
@@ -29,6 +29,7 @@ export default function DebitosEmpresa({ cliente }) {
   const [numero, setNumero] = useState(cliente.whatsapp_entrega || cliente.telefone || '')
   const [observacao, setObservacao] = useState('')
   const [comRelatorio, setComRelatorio] = useState(false)
+  const [comCnd, setComCnd] = useState(false)
   const [textoEditado, setTextoEditado] = useState(null) // null = segue o gerado
   const [enviando, setEnviando] = useState(false)
   const [resultadoEnvio, setResultadoEnvio] = useState(null)
@@ -40,6 +41,7 @@ export default function DebitosEmpresa({ cliente }) {
         setDados(d)
         const itens = itensDaSituacao(d.situacao)
         setMarcados(new Set(itens.filter((i) => i.grupo !== 'parcelamento').map((i) => i.id)))
+        setComCnd(!!d.cnd && !d.cnd.vencida && d.cnd.situacao !== 'pendente')
         setLinhas({})
         setTextoEditado(null)
       })
@@ -131,19 +133,23 @@ export default function DebitosEmpresa({ cliente }) {
 
   // ---------------------------------------------------------------- enviar ao cliente
   const escolhidos = itens.filter((i) => marcados.has(i.id)).map((i) => ({ ...i, guia: linha(i).guia }))
-  const textoGerado = mensagemDebitos({ cliente, dataPosicao: dados?.situacao?.data_emissao, itens: escolhidos, observacao, comRelatorio })
+  const cnd = dados?.cnd || null
+  const cndDisponivel = !!cnd && !cnd.vencida
+  const mandarCnd = comCnd && cndDisponivel
+  const textoGerado = mensagemDebitos({ cliente, dataPosicao: dados?.situacao?.data_emissao, itens: escolhidos, observacao, comRelatorio, cnd: mandarCnd ? cnd : null })
   const texto = textoEditado ?? textoGerado
   const guiasEnvio = escolhidos.filter((i) => i.guia).map((i) => i.guia.id)
 
   const enviar = async () => {
-    if (!escolhidos.length) return show('Marque o que vai para o cliente')
-    if (!window.confirm(`Enviar ao cliente pelo WhatsApp ${numero ? `(${numero})` : '(número do cadastro)'}: a mensagem${guiasEnvio.length ? ` + ${guiasEnvio.length} guia${guiasEnvio.length > 1 ? 's' : ''}` : ''}${comRelatorio ? ' + o relatório' : ''}?`)) return
+    if (!escolhidos.length && !mandarCnd && !comRelatorio) return show('Marque o que vai para o cliente')
+    if (!window.confirm(`Enviar ao cliente pelo WhatsApp ${numero ? `(${numero})` : '(número do cadastro)'}: a mensagem${guiasEnvio.length ? ` + ${guiasEnvio.length} guia${guiasEnvio.length > 1 ? 's' : ''}` : ''}${comRelatorio ? ' + o relatório' : ''}${mandarCnd ? ' + a CND' : ''}?`)) return
     setEnviando(true)
     setResultadoEnvio(null)
     try {
       const r = await chamarIntegra('debitos_enviar', {
         cliente_id: cliente.id, whatsapp: numero, texto, guias: guiasEnvio,
         relatorio_path: comRelatorio ? dados?.situacao?.storage_path : undefined,
+        cnd_path: mandarCnd ? cnd.path : undefined,
       })
       setResultadoEnvio(r)
       const falhas = r.arquivos.filter((a) => !a.ok).length
@@ -179,6 +185,7 @@ export default function DebitosEmpresa({ cliente }) {
               {sit.observacao_ia ? <span style={{ color: 'var(--text3)' }}> · {sit.observacao_ia}</span> : null}</>
             : 'Nenhum relatório de situação fiscal desta empresa ainda. Busque na Receita (precisa de procuração no e-CAC para o escritório).'}
         </p>
+        <Cnd cnd={cnd} regular={sit?.situacao_geral === 'regular'} />
         {busca && <p style={{ fontSize: 12, color: 'var(--accent)', margin: '6px 0 0' }}>{busca}</p>}
         {erro && <p style={{ fontSize: 12, color: 'var(--danger)', margin: '6px 0 0', display: 'flex', gap: 4 }}><AlertCircleIcon size={13} /> {erro}</p>}
       </div>
@@ -278,7 +285,7 @@ export default function DebitosEmpresa({ cliente }) {
         </div>
       )}
 
-      {itens.length > 0 && (
+      {(itens.length > 0 || cndDisponivel) && (
         <div className="empresa-aba-bloco">
           <h4><SendIcon size={14} /> Enviar ao cliente ({escolhidos.length} item{escolhidos.length !== 1 ? 's' : ''} marcado{escolhidos.length !== 1 ? 's' : ''}, {guiasEnvio.length} guia{guiasEnvio.length !== 1 ? 's' : ''})</h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) 2fr', gap: 12 }}>
@@ -293,8 +300,13 @@ export default function DebitosEmpresa({ cliente }) {
               <label style={{ fontSize: 12, display: 'flex', gap: 6, alignItems: 'center' }}>
                 <input type="checkbox" checked={comRelatorio} disabled={!sit?.storage_path} onChange={(e) => { setComRelatorio(e.target.checked); setTextoEditado(null) }} /> Mandar também o relatório da Receita (PDF)
               </label>
+              {cndDisponivel && (
+                <label style={{ fontSize: 12, display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input type="checkbox" checked={comCnd} onChange={(e) => { setComCnd(e.target.checked); setTextoEditado(null) }} /> Mandar também a CND federal (PDF{cnd.validade ? `, válida até ${dataBR(cnd.validade)}` : ''})
+                </label>
+              )}
               <p style={{ fontSize: 11, color: 'var(--text3)', margin: 0 }}>Vão só os itens marcados na tabela. Recalcule antes para a guia ir junto; sem guia vai o saldo atualizado do relatório.</p>
-              <button type="button" className="btn btn-accent" onClick={enviar} disabled={enviando || !escolhidos.length}>
+              <button type="button" className="btn btn-accent" onClick={enviar} disabled={enviando || (!escolhidos.length && !mandarCnd && !comRelatorio)}>
                 <SendIcon size={14} /> {enviando ? 'Enviando…' : 'Enviar pelo WhatsApp'}
               </button>
               {resultadoEnvio && (
@@ -313,5 +325,32 @@ export default function DebitosEmpresa({ cliente }) {
         </div>
       )}
     </div>
+  )
+}
+
+// CND federal que o gestor já tem (cnd_manual). O Integra Contador não emite certidão: sem CND
+// guardada e sem pendências, a tela aponta o site da Receita e onde mandar o PDF.
+const SITE_CND = 'https://servicos.receitafederal.gov.br/servico/certidoes/#/home/cnpj'
+function Cnd({ cnd, regular }) {
+  const p = { fontSize: 12, margin: '6px 0 0', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }
+  if (!cnd) {
+    if (!regular) return null
+    return (
+      <p style={{ ...p, color: 'var(--text3)' }}>
+        <BadgeCheckIcon size={13} /> Sem pendências: a CND pode ser emitida no <a href={SITE_CND} target="_blank" rel="noreferrer">site da Receita</a>.
+        Envie o PDF em Situação Fiscal / CND para ela aparecer aqui.
+      </p>
+    )
+  }
+  const positiva = cnd.situacao === 'pendente'
+  const cor = cnd.vencida ? 'var(--warn)' : positiva ? 'var(--text2)' : 'var(--ok)'
+  return (
+    <p style={{ ...p, color: cor }}>
+      <BadgeCheckIcon size={13} />
+      <b>{cnd.vencida ? 'CND federal vencida' : positiva ? 'Certidão federal disponível' : 'CND federal disponível'}</b>
+      {cnd.validade ? <span>· {cnd.vencida ? 'venceu em' : 'válida até'} {dataBR(cnd.validade)}</span> : null}
+      {cnd.url && <a className="btn btn-sm btn-ghost" href={cnd.url} target="_blank" rel="noreferrer"><FileDownIcon size={12} /> CND</a>}
+      {cnd.vencida && <span style={{ color: 'var(--text3)' }}>· emita uma nova no <a href={SITE_CND} target="_blank" rel="noreferrer">site da Receita</a></span>}
+    </p>
   )
 }
