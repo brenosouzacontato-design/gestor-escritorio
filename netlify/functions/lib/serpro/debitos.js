@@ -11,7 +11,11 @@
 //   4. debito_recalcular → DARF (Sicalc) ou DAS (PGDAS-D) de um débito, com a data de pagamento escolhida;
 //      conta no relatório de recálculos (recalculos_guia)
 //   5. debitos_enviar    → manda ao cliente pelo WhatsApp o texto montado na tela (só os itens marcados)
-//      e, em seguida, os PDFs das guias recalculadas (e o relatório, se pedido)
+//      e, em seguida, os PDFs das guias recalculadas (e o relatório e a CND, se pedidos)
+//
+// CND federal: o Integra Contador não emite certidão (o catálogo do SERPRO não tem esse serviço;
+// o SITFIS só devolve o relatório). debitos_ultimo traz a CND federal que já está no gestor
+// (cnd_manual, enviada em Situação Fiscal / CND ou pelo WhatsApp) para a tela mostrar e mandar.
 //
 // Cada chamada ao SERPRO é cobrada; a leitura do relatório usa a ANTHROPIC_API_KEY.
 
@@ -113,19 +117,43 @@ async function ler(sb, p) {
   return { situacao: linha }
 }
 
-// Último relatório da empresa + guias geradas nos últimos 60 dias (para a tela casar com os débitos)
+// CND federal mais recente com PDF (linhas de cnd_manual da empresa) → { path, nome, situacao, validade, competencia, vencida } ou null
+const ordCompetencia = (c) => { const [m, a] = String(c || '').split('/'); return `${a || ''}${m || ''}` }
+function cndFederalVigente(linhas, dia = hoje()) {
+  const l = (linhas || []).filter((x) => x.anexo_federal_path)
+    .sort((a, b) => ordCompetencia(b.competencia).localeCompare(ordCompetencia(a.competencia)) || String(b.atualizado_em || '').localeCompare(String(a.atualizado_em || '')))[0]
+  if (!l) return null
+  return {
+    path: l.anexo_federal_path, nome: l.anexo_federal_nome || null, situacao: l.situacao_federal || null,
+    validade: l.validade_federal || null, competencia: l.competencia, vencida: !!(l.validade_federal && l.validade_federal < dia),
+  }
+}
+
+// a coluna da CND federal pode ainda não existir (supabase-schema-cnd-federal.sql): aí não há CND
+async function cndDaEmpresa(sb, clienteId) {
+  const { data, error } = await sb.from('cnd_manual')
+    .select('competencia, situacao_federal, anexo_federal_path, anexo_federal_nome, validade_federal, atualizado_em')
+    .eq('cliente_id', clienteId).not('anexo_federal_path', 'is', null)
+  if (error) return null
+  const cnd = cndFederalVigente(data)
+  if (!cnd) return null
+  return { ...cnd, url: await link(sb, cnd.path).catch(() => null) }
+}
+
+// Último relatório da empresa + CND federal + guias geradas nos últimos 60 dias (para a tela casar com os débitos)
 async function ultimo(sb, p) {
   const id = uuid(p.cliente_id, 'cliente_id')
   const desde = new Date(Date.now() - 60 * 86400e3).toISOString()
-  const [situacoes, guias] = await Promise.all([
+  const [situacoes, guias, cnd] = await Promise.all([
     ok(sb.from('situacao_fiscal_rfb').select('*').eq('cliente_id', id).order('created_at', { ascending: false }).limit(12)),
     ok(sb.from('integra_guias').select('id, tipo, sistema, referencia, parametros, principal, multa, juros, total, vencimento, validade, criado_em, ambiente')
       .eq('cliente_id', id).in('tipo', ['darf', 'das']).gte('criado_em', desde).order('criado_em', { ascending: false })),
+    cndDaEmpresa(sb, id),
   ])
   // a mais nova pela competência (MM/AAAA) e, no empate, pela data de criação
   const ord = (s) => { const [m, a] = String(s.competencia || '').split('/'); return `${a || ''}${m || ''}` }
   const situacao = situacoes.sort((a, b) => ord(b).localeCompare(ord(a)) || String(b.created_at).localeCompare(String(a.created_at)))[0] || null
-  return { situacao, url: situacao?.storage_path ? await link(sb, situacao.storage_path).catch(() => null) : null, guias }
+  return { situacao, url: situacao?.storage_path ? await link(sb, situacao.storage_path).catch(() => null) : null, guias, cnd }
 }
 
 // ---------------------------------------------------------------- 4: recalcular um débito
@@ -158,7 +186,7 @@ async function recalcular(sb, p, quem) {
 }
 
 // ---------------------------------------------------------------- 5: enviar ao cliente
-// p: { cliente_id, whatsapp?, texto, guias: [id], relatorio_path? }
+// p: { cliente_id, whatsapp?, texto, guias: [id], relatorio_path?, cnd_path? }
 async function enviar(sb, p) {
   const cliente = await empresa(sb, p.cliente_id)
   const texto = String(p.texto || '').trim()
@@ -176,6 +204,7 @@ async function enviar(sb, p) {
   if (relatorio && !relatorio.startsWith(`integra/sitfis/${cliente.id}/`) && !(await relatorioDaEmpresa(sb, cliente.id, relatorio))) {
     throw new ErroHttp(400, 'Relatório inválido')
   }
+  const cnd = p.cnd_path ? await cndDoEnvio(sb, cliente.id, String(p.cnd_path)) : null
 
   const msg = await enviarMensagem(destino, texto)
   if (!msg.sucesso) return { destino, texto: { ok: false, erro: msg.erro }, arquivos: [] }
@@ -196,12 +225,25 @@ async function enviar(sb, p) {
     })
     arquivos.push({ id: 'relatorio', ok: envio.sucesso, erro: envio.erro || null })
   }
+  if (cnd) {
+    const envio = await enviarDocumento(destino, {
+      media: await link(sb, cnd.anexo_federal_path, 3600), fileName: `CND federal ${cliente.nome.slice(0, 40)}.pdf`.replace(/[\\:*?"<>|/]+/g, '-'),
+      caption: ['Certidão de Débitos federal (Receita/PGFN)', cnd.validade_federal ? `válida até ${dataBr(cnd.validade_federal)}` : ''].filter(Boolean).join(' · '),
+    })
+    arquivos.push({ id: 'cnd', ok: envio.sucesso, erro: envio.erro || null })
+  }
   return { destino, texto: { ok: true }, arquivos }
 }
 
 async function relatorioDaEmpresa(sb, clienteId, caminho) {
   const r = await ok(sb.from('situacao_fiscal_rfb').select('id').eq('cliente_id', clienteId).eq('storage_path', caminho).limit(1))
   return r.length > 0
+}
+
+async function cndDoEnvio(sb, clienteId, caminho) {
+  const r = await ok(sb.from('cnd_manual').select('anexo_federal_path, validade_federal').eq('cliente_id', clienteId).eq('anexo_federal_path', caminho).limit(1))
+  if (!r.length) throw new ErroHttp(400, 'CND inválida')
+  return r[0]
 }
 
 const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -216,4 +258,4 @@ const ACOES = {
   debitos_enviar: (sb, p) => enviar(sb, p),
 }
 
-module.exports = { ACOES, SITFIS, lerProtocolo, lerRelatorio, esperaMs, codigoReceita, periodoSicalc }
+module.exports = { ACOES, SITFIS, cndFederalVigente, lerProtocolo, lerRelatorio, esperaMs, codigoReceita, periodoSicalc }

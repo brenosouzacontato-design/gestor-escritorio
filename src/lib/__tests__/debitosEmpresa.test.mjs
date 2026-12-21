@@ -58,3 +58,11 @@ test('mensagem agrupada com total e anexos', () => {
   assert.match(msg, /relatório completo/)
   assert.match(msg, /Pagar até o fim do mês\./)
 })
+
+test('mensagem sem débitos, com a CND federal em anexo', () => {
+  const msg = mensagemDebitos({ cliente: { nome: 'ACME', cnpj: '00.000.000/0001-00' }, dataPosicao: '2026-12-20', itens: [], cnd: { situacao: 'regular', validade: '2027-06-18' } })
+  assert.match(msg, /^\*Situação fiscal — ACME\*/)
+  assert.match(msg, /Nenhum débito em aberto/)
+  assert.match(msg, /Certidão Negativa de Débitos federal \(válida até 18\/06\/2027\) também vai em anexo/)
+  assert.doesNotMatch(msg, /Total em aberto/)
+})
